@@ -3,7 +3,7 @@
 ## Causal pipeline
 
 ```text
-AudioSource → AudioEngine/DSP → typed events → perception
+AudioSource → AudioEngine → AudioFeatureEngine → typed events → perception
                                       ├→ mutable ReactiveVisualState → renderer (fast time)
                                       └→ PlantMind/metabolism → growth proposals → morphology (slow time)
                                                                        └→ IndexedDB
@@ -13,7 +13,7 @@ Fast and slow time never share control logic. `ReactiveVisualState` is ephemeral
 
 ## Module boundaries
 
-1. `audio/` owns browser sources, context lifecycle, and deterministic signal measurements.
+1. `audio/` owns browser sources, context lifecycle, microphone calibration, logarithmic FFT mapping and deterministic semantic signal measurements.
 2. `perception/` converts observations to validated, bounded aesthetic axes. The heuristic provider is replaceable.
 3. `plant/` owns genome, phenotype, metabolism, memories, growth proposals, deterministic acceptance, and simulation.
 4. `rendering/` consumes only phenotype, metrics, and reactive values. Custom GLSL mixes inputs nonlinearly.
@@ -42,7 +42,7 @@ Raw audio remains in Web Audio nodes and is neither persisted nor uploaded. The 
 - growth evaluation: gated by both metabolic threshold and time;
 - persistence: event-driven after growth/session boundaries.
 
-The current MVP measurements are deliberately small enough for the analyser path. Rich spectral, rhythmic, harmonic and embedding work belongs in an AudioWorklet/WASM worker during Phase 4 and must keep the same typed observation boundary.
+`AudioFeatureEngine` produces bounded semantic bands, spectral flux, transient strength and overall energy. It contains no renderer or biology policy, so the same engine can move behind an AudioWorklet/WASM boundary without changing consumers. Rich rhythmic, harmonic and embedding work remains a later provider behind this typed boundary.
 
 ## Next production increments
 

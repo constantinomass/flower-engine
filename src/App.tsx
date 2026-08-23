@@ -16,8 +16,10 @@ import { AbletonPanel } from './ui/ableton/AbletonPanel'
 import { defaultLabAppearance, type LabAppearanceSettings } from './types/lab'
 import { LabPanel } from './ui/lab/LabPanel'
 import { useFloatingPanels } from './ui/floating/useFloatingPanels'
+import { useLabWorkspace } from './ui/lab/useLabWorkspace'
 
 type Panel = 'feed' | 'biology' | 'memory' | 'motion' | 'set' | 'ableton' | 'lab' | undefined
+type ViewMode = 'hybrid' | 'lab'
 
 const MotionPanel = lazy(() => import('./ui/motion/MotionPanel').then((module) => ({ default: module.MotionPanel })))
 
@@ -27,6 +29,7 @@ export default function App() {
   useFloatingPanels()
   const state = useAudioPlant()
   const [panel, setPanel] = useState<Panel>()
+  const [view, setView] = useState<ViewMode>('hybrid')
   const [plantScale, setPlantScale] = useState(1)
   const [autoRotate, setAutoRotate] = useState(true)
   const [sceneReady, setSceneReady] = useState(false)
@@ -34,26 +37,36 @@ export default function App() {
   const [visualSettings, setVisualSettings] = useState<VisualSettings>(defaultVisualSettings)
   const [environmentSettings, setEnvironmentSettings] = useState<EnvironmentSettings>(defaultEnvironmentSettings)
   const [appearance, setAppearance] = useState<LabAppearanceSettings>({ ...defaultLabAppearance })
+  const lab = useLabWorkspace({ appearance: defaultLabAppearance, visual: defaultVisualSettings, environment: defaultEnvironmentSettings })
   useEffect(() => { void controller.initialise(); return () => { if (controller.getSnapshot().feeding) void controller.stop() } }, [])
   const plant = state.plant
+  const activeAppearance = view === 'lab' ? lab.configuration.appearance : appearance
+  const activeVisual = view === 'lab' ? lab.configuration.visual : visualSettings
+  const activeEnvironment = view === 'lab' ? lab.configuration.environment : environmentSettings
+  const applyLabToHybrid = () => {
+    setAppearance({ ...lab.configuration.appearance })
+    setVisualSettings({ ...lab.configuration.visual })
+    setEnvironmentSettings({ ...lab.configuration.environment, lighting: { ...lab.configuration.environment.lighting } })
+  }
   return (
-    <main className={`app${state.feeding ? ' feeding' : ''}${environmentSettings.scenario !== 'cyclorama' ? ' dark-environment' : ''}`}>
+    <main className={`app${state.feeding ? ' feeding' : ''}${view === 'lab' ? ' lab-room' : ''}${activeEnvironment.scenario !== 'cyclorama' ? ' dark-environment' : ''}`}>
       <div className="grain" />
       <header className="topbar">
         <a className="wordmark" href="#" onClick={(event) => event.preventDefault()}><i />AUDIO PLANT<sup>α</sup></a>
         <div className="view-tabs" role="tablist" aria-label="Organism renderer">
-          <button role="tab" aria-selected="true" className="active">HYBRID</button>
-          <button role="tab" aria-selected={panel === 'lab'} className={panel === 'lab' ? 'active' : ''} onClick={() => { setPanel((current) => current === 'lab' ? undefined : 'lab'); controller.setDebug(false) }}>PHENOTYPE LAB</button>
+          <button role="tab" aria-selected={view === 'hybrid'} className={view === 'hybrid' ? 'active' : ''} onClick={() => { setView('hybrid'); setPanel((current) => current === 'lab' ? undefined : current) }}>HYBRID</button>
+          <button role="tab" aria-selected={view === 'lab'} className={view === 'lab' ? 'active' : ''} onClick={() => { setView('lab'); setPanel('lab'); controller.setDebug(false) }}>LAB ROOM</button>
         </div>
-        <p>{state.feeding ? 'ABSORBING' : plant.audioSeconds > 0 ? 'RESTING' : 'DORMANT SEED'}<span className={state.feeding ? 'status live' : 'status'} /></p>
+        <p>{state.behaviourState.toUpperCase()}<span className={state.feeding ? 'status live' : 'status'} /></p>
         <button className="lab-button" onClick={() => { setPanel(undefined); controller.setDebug(!state.debug) }}>GROWTH</button>
       </header>
 
       <section className="habitat">
         <SceneErrorBoundary>
-          <HabitatScene plant={plant} controller={controller} plantScale={plantScale} visualSettings={visualSettings} environmentSettings={environmentSettings} appearance={appearance} autoRotate={autoRotate} cameraResetToken={cameraResetToken} onReady={() => setSceneReady(true)} />
+          <HabitatScene plant={plant} controller={controller} plantScale={plantScale} visualSettings={activeVisual} environmentSettings={activeEnvironment} appearance={activeAppearance} autoRotate={autoRotate} cameraResetToken={cameraResetToken} onReady={() => setSceneReady(true)} />
         </SceneErrorBoundary>
-        <div className={sceneReady ? 'scene-init ready' : 'scene-init'}><i /><strong>INITIALISING HYBRID</strong><span>Unified living organism and phenotype laboratory</span></div>
+        <div className={sceneReady ? 'scene-init ready' : 'scene-init'}><i /><strong>INITIALISING AUDIO PLANT</strong><span>Persistent renderer · isolated phenotype workspaces</span></div>
+        {view === 'lab' && <div className="lab-room-badge"><i />ISOLATED LAB STATE</div>}
         <div className="specimen-label left-label"><span>AGE</span><strong>{formatHours(plant.audioSeconds)}</strong></div>
         <div className="specimen-label right-label"><span>FORM</span><strong>{plant.phenotype.nodes.length} ORGANS</strong></div>
         {!state.feeding && plant.audioSeconds < 1 && <div className="birth-copy"><p>AWAITING THE FIRST SOUND</p><span>Music will germinate this organism.</span></div>}
@@ -89,12 +102,12 @@ export default function App() {
       </nav>
 
       {panel === 'feed' && <FeedPanel active={state.feeding} sourceLabel={state.sourceLabel} onClose={() => setPanel(undefined)} />}
-      {panel === 'biology' && <BiologyPanel plant={plant} visualSettings={visualSettings} plantScale={plantScale} onVisualSettings={setVisualSettings} onPlantScale={setPlantScale} onClose={() => setPanel(undefined)} />}
+      {panel === 'biology' && <BiologyPanel plant={plant} visualSettings={activeVisual} plantScale={plantScale} onVisualSettings={view === 'lab' ? lab.setVisual : setVisualSettings} onPlantScale={setPlantScale} onClose={() => setPanel(undefined)} />}
       {panel === 'memory' && <MemoryPanel plant={plant} onClose={() => setPanel(undefined)} />}
       {panel === 'motion' && <Suspense fallback={<aside className="panel"><p className="eyebrow">LOADING LOCAL VISION</p></aside>}><MotionPanel onClose={() => setPanel(undefined)} /></Suspense>}
-      {panel === 'set' && <SetPanel settings={environmentSettings} onSettings={setEnvironmentSettings} onClose={() => setPanel(undefined)} />}
+      {panel === 'set' && <SetPanel settings={activeEnvironment} onSettings={view === 'lab' ? lab.setEnvironment : setEnvironmentSettings} onClose={() => setPanel(undefined)} />}
       {panel === 'ableton' && <AbletonPanel onClose={() => setPanel(undefined)} />}
-      {panel === 'lab' && <LabPanel appearance={appearance} visual={visualSettings} environment={environmentSettings} onAppearance={setAppearance} onVisual={setVisualSettings} onEnvironment={setEnvironmentSettings} onClose={() => setPanel(undefined)} />}
+      {panel === 'lab' && <LabPanel appearance={lab.configuration.appearance} visual={lab.configuration.visual} environment={lab.configuration.environment} onAppearance={lab.setAppearance} onVisual={lab.setVisual} onEnvironment={lab.setEnvironment} onConfiguration={lab.commit} canUndo={lab.canUndo} canRedo={lab.canRedo} onUndo={lab.undo} onRedo={lab.redo} onApplyToHybrid={applyLabToHybrid} onLoadHybrid={() => lab.commit({ appearance, visual: visualSettings, environment: environmentSettings })} onClose={() => setPanel(undefined)} />}
       {state.debug && <DebugLab state={state} />}
     </main>
   )

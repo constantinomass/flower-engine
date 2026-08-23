@@ -13,6 +13,8 @@ import { applyGrowth } from '../plant/morphology/applyGrowth'
 import { simulateListeningHistory, type SimulationRequest } from '../plant/simulation/simulateListeningHistory'
 import { PlantRepository } from '../storage/indexedDb/plantDatabase'
 import { TypedEventBus } from '../utils/eventBus'
+import { BiologicalClockScheduler } from '../plant/runtime/biologicalClocks'
+import { resolvePlantBehaviourState, type PlantBehaviourState } from '../plant/runtime/plantStateMachine'
 
 export interface AppSnapshot {
   plant: PlantMind
@@ -25,6 +27,7 @@ export interface AppSnapshot {
   classification?: MusicClassification
   previewHours: number
   danceEnergy: number
+  behaviourState: PlantBehaviourState
   revision: number
 }
 
@@ -43,9 +46,10 @@ export class AudioPlantController {
   private saveTimer?: number
   private previewBase?: PlantMind
   private lastClassificationAt = 0
+  private clocks = new BiologicalClockScheduler()
 
   constructor() {
-    this.snapshot = { plant: createPlantMind(), feeding: false, debug: false, previewHours: 0, danceEnergy: 0, revision: 0 }
+    this.snapshot = { plant: createPlantMind(), feeding: false, debug: false, previewHours: 0, danceEnergy: 0, behaviourState: 'dormant', revision: 0 }
     this.bus.on('AUDIO_FRAME', this.onAudioFrame)
     this.bus.on('REACTIVE_STATE', (state) => { this.reactive = state })
     this.bus.on('GROWTH_TRIGGERED', (proposal) => { this.snapshot.currentProposal = proposal.type })
@@ -74,6 +78,7 @@ export class AudioPlantController {
       this.currentSession = { id: crypto.randomUUID(), sourceType: source.type, sourceLabel: source.label, startedAt: now, durationSeconds: 0, observationCount: 0, meanEnergy: 0 }
       this.sessionEnergy = 0
       this.snapshot.feeding = true
+      this.snapshot.behaviourState = 'listening'
       this.snapshot.sourceLabel = source.label
       this.snapshot.error = undefined
       this.bus.emit('SESSION_STARTED', this.currentSession)
@@ -91,6 +96,7 @@ export class AudioPlantController {
     }
     this.currentSession = undefined
     this.snapshot.feeding = false
+    this.snapshot.behaviourState = 'idle'
     this.snapshot.sourceLabel = undefined
     await this.save()
     this.publish()
@@ -169,11 +175,21 @@ export class AudioPlantController {
     const delta = this.lastFrameAt ? Math.min(0.1, (now - this.lastFrameAt) / 1000) : 1 / 45
     this.lastFrameAt = now
     const plant = this.snapshot.plant
+    const clockTicks = this.clocks.advance(delta)
     plant.metabolism = metabolise(plant.metabolism, frame, delta)
     plant.audioSeconds += delta
     plant.ageSeconds += delta
     plant.updatedAt = new Date().toISOString()
     this.snapshot.lastFrame = frame
+    if (clockTicks.some((tick) => tick.clock === 'meso')) this.snapshot.behaviourState = resolvePlantBehaviourState({
+      receivingAudio: true,
+      silenceSeconds: 0,
+      energy: frame.semantic.overallEnergy,
+      transientStrength: frame.semantic.transientStrength,
+      growthReady: plant.metabolism.growthEnergy >= 0.48,
+      bloomReady: this.snapshot.currentProposal === 'flower',
+      stress: frame.semantic.spectralFlux * frame.flatness,
+    })
     if (now - this.lastClassificationAt > 1200) {
       this.snapshot.classification = classifyMusic(frame)
       this.lastClassificationAt = now

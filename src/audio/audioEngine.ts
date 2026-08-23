@@ -26,7 +26,7 @@ export class AudioEngine {
     source.getAudioNode().connect(analyser)
     if (source.type === 'file' || source.type === 'synthplant') analyser.connect(this.context.destination)
     this.analyserNode = analyser
-    this.analyser = new DspAnalyser(analyser, this.context.sampleRate)
+    this.analyser = new DspAnalyser(analyser, this.context.sampleRate, source.type === 'microphone')
     this.source = source
     this.tick()
   }

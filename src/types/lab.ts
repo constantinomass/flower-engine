@@ -1,3 +1,6 @@
+import type { EnvironmentSettings } from './environment'
+import type { VisualSettings } from './visual'
+
 export interface LabAppearanceSettings {
   hueShift: number
   saturation: number
@@ -25,6 +28,20 @@ export interface LabAppearanceSettings {
   cageScale: number
   cageOpacity: number
   budElongation: number
+}
+
+export interface LabConfiguration {
+  appearance: LabAppearanceSettings
+  visual: VisualSettings
+  environment: EnvironmentSettings
+}
+
+export function cloneLabConfiguration(configuration: LabConfiguration): LabConfiguration {
+  return {
+    appearance: { ...configuration.appearance },
+    visual: { ...configuration.visual },
+    environment: { ...configuration.environment, lighting: { ...configuration.environment.lighting } },
+  }
 }
 
 export const defaultLabAppearance: LabAppearanceSettings = {

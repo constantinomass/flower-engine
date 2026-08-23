@@ -26,6 +26,18 @@ export interface AudioFrame {
   flatness: number
   transient: number
   beatProbability: number
+  semantic: SemanticAudioFeatures
+}
+
+export interface SemanticAudioFeatures {
+  bassEnergy: number
+  lowMidEnergy: number
+  midEnergy: number
+  highMidEnergy: number
+  trebleEnergy: number
+  spectralFlux: number
+  transientStrength: number
+  overallEnergy: number
 }
 
 export interface MusicClassification {
