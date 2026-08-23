@@ -37,6 +37,7 @@ Raw audio remains in Web Audio nodes and is neither persisted nor uploaded. The 
 ### Performance frequencies
 
 - browser analyser sampling: 45 Hz;
+- Synthplant clock: Web Audio look-ahead scheduler, 25 ms poll / 120 ms scheduled horizon;
 - renderer reaction: display refresh via `useFrame`;
 - React/instrumentation snapshots: ≤ 1.34 Hz;
 - growth evaluation: gated by both metabolic threshold and time;

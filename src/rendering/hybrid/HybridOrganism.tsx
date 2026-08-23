@@ -22,7 +22,7 @@ const harmonicHues = [108, 142, 65, 178, 92, 216, 156, 34, 194, 76, 264, 122]
 
 function eggLineGeometry(density: number) {
   const strips = Math.max(4, Math.round(density))
-  const segments = 24
+  const segments = 16
   const positions: number[] = []
   for (let strip = 0; strip < strips; strip += 1) {
     const phi = strip / strips * Math.PI * 2
@@ -48,7 +48,7 @@ function wingAnchor(wing: Wing) {
 }
 
 function ribbonGeometry(curve: THREE.CatmullRomCurve3, width: number) {
-  const steps = 28
+  const steps = 20
   const frames = curve.computeFrenetFrames(steps, false)
   const positions: number[] = []
   const uvs: number[] = []
@@ -133,14 +133,13 @@ function AcousticWing({ wing, index, controller, settings, appearance, eggLines 
         <meshPhysicalMaterial ref={membrane} color="#69866f" emissive="#213b2a" side={THREE.DoubleSide} transparent opacity={appearance.membraneOpacity} depthWrite={false} roughness={appearance.surfaceRoughness} metalness={0.03} clearcoat={0.75} transmission={appearance.transmission} thickness={0.45} iridescence={appearance.iridescence} />
       </mesh>
       <mesh castShadow>
-        <tubeGeometry args={[wing.curve, 40, 0.018 + wing.width * 0.025, 7, false]} />
+        <tubeGeometry args={[wing.curve, 24, 0.018 + wing.width * 0.025, 6, false]} />
         <meshStandardMaterial ref={vein} color="#d0d7b5" emissive="#708c64" emissiveIntensity={0.24} roughness={0.34} />
       </mesh>
       <group ref={bud} position={end}>
         <lineSegments geometry={eggLines} rotation={[Math.PI / 4, 0, Math.PI / 4]} scale={[0.12 + wing.width * 0.08, 0.15 + wing.width * 0.08, 0.12 + wing.width * 0.08]}>
           <lineBasicMaterial ref={eggMaterial} color={index % 3 ? '#d4b9e1' : '#dceca8'} transparent opacity={appearance.lineOpacity} blending={THREE.AdditiveBlending} depthWrite={false} />
         </lineSegments>
-        <pointLight color={index % 3 ? '#b991d0' : '#c8ee82'} intensity={0.12} distance={0.7} />
       </group>
     </group>
   )
@@ -182,6 +181,8 @@ function ParticleFlowers({ wings, controller, settings, appearance }: { wings: W
 
   useFrame(({ clock }) => {
     if (!points.current || !material.current) return
+    if (settings.flowerParticles <= 0.01) { points.current.visible = false; return }
+    points.current.visible = true
     const reactive = controller.getReactive()
     const audio = controller.getAudioFrame()
     const ableton = abletonMidiLink.getSignal()
@@ -231,6 +232,7 @@ function ElectricArcs({ wings, controller, settings }: { wings: Wing[]; controll
     const intensity = Math.min(1, ((audio?.transient ?? 0) * 1.8 + reactive.pulse * 0.45) * settings.electricShock + ableton.shock + ableton.pulse * 0.28)
     material.current.opacity = intensity * 0.72
     line.current.visible = intensity > 0.025
+    if (intensity <= 0.025) return
     const positions = geometry.attributes.position.array as Float32Array
     let cursor = 0
     wings.forEach((wing, wingIndex) => {
@@ -260,10 +262,10 @@ export function HybridOrganism({ plant, controller, settings, displayScale, appe
   const eggLines = useMemo(() => eggLineGeometry(appearance.lineDensity), [appearance.lineDensity])
   useEffect(() => () => eggLines.dispose(), [eggLines])
   const maturity = THREE.MathUtils.clamp(plant.phenotype.nodes.length / 34, 0, 1)
-  const spineCount = Math.max(4, Math.min(20, Math.round((5 + Math.floor(plant.phenotype.nodes.length / 4)) * appearance.tierDensity)))
+  const spineCount = Math.max(4, Math.min(14, Math.round((5 + Math.floor(plant.phenotype.nodes.length / 4)) * appearance.tierDensity)))
   const wings = useMemo(() => {
     const random = mulberry32(hashString(`${plant.genome.seed}:kinetic-hybrid:${plant.phenotype.revision}`))
-    const count = Math.max(3, Math.min(26, Math.round((5 + Math.floor(plant.phenotype.nodes.length / 3)) * appearance.wingCount)))
+    const count = Math.max(3, Math.min(16, Math.round((5 + Math.floor(plant.phenotype.nodes.length / 3)) * appearance.wingCount)))
     return Array.from({ length: count }, (_, index): Wing => {
       const tier = index % spineCount
       const angle = index * 2.399963 + random() * 0.3 + Math.sin(index * 1.73) * appearance.asymmetry
@@ -311,13 +313,13 @@ export function HybridOrganism({ plant, controller, settings, displayScale, appe
   return (
     <group ref={organism} position={[0, -0.18, 0]}>
       <mesh castShadow>
-        <tubeGeometry args={[spine, 64, (0.055 + maturity * 0.018) * appearance.spineThickness, 9, false]} />
+        <tubeGeometry args={[spine, 40, (0.055 + maturity * 0.018) * appearance.spineThickness, 7, false]} />
         <meshPhysicalMaterial color="#344f46" emissive="#162c28" emissiveIntensity={0.35} roughness={0.25} clearcoat={0.85} />
       </mesh>
       {Array.from({ length: spineCount }, (_, index) => {
         const point = spine.getPoint(index / Math.max(1, spineCount - 1))
         return <mesh key={index} position={point} rotation={[index * 0.42, index * 0.7, 0]} scale={[0.13 + maturity * 0.03, 0.055, 0.13 + maturity * 0.03]} castShadow>
-          <sphereGeometry args={[1, 28, 18]} />
+          <sphereGeometry args={[1, 18, 12]} />
           <meshPhysicalMaterial color={index % 2 ? '#718b78' : '#89719a'} emissive={index % 2 ? '#213e2c' : '#362044'} emissiveIntensity={0.2} roughness={0.28} clearcoat={0.7} />
         </mesh>
       })}
@@ -325,9 +327,9 @@ export function HybridOrganism({ plant, controller, settings, displayScale, appe
       <ParticleFlowers wings={wings} controller={controller} settings={settings} appearance={appearance} />
       <ElectricArcs wings={wings} controller={controller} settings={settings} />
       <group ref={heart} position={[0, 0.08, 0]}>
-        <mesh castShadow><sphereGeometry args={[0.23, 36, 24]} /><meshPhysicalMaterial color="#362943" emissive="#9a6fbc" emissiveIntensity={0.46} roughness={0.18} transmission={0.22} thickness={1.2} clearcoat={1} /></mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.36, 0.012, 8, 80]} /><meshBasicMaterial color="#cfff88" transparent opacity={0.65} /></mesh>
-        <mesh rotation={[0.7, 0.3, 0]}><torusGeometry args={[0.3, 0.009, 8, 64]} /><meshBasicMaterial color="#c5a5dc" transparent opacity={0.55} /></mesh>
+        <mesh><sphereGeometry args={[0.23, 24, 16]} /><meshPhysicalMaterial color="#362943" emissive="#9a6fbc" emissiveIntensity={0.46} roughness={0.18} transmission={0.22} thickness={1.2} clearcoat={1} /></mesh>
+        <mesh rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.36, 0.012, 6, 48]} /><meshBasicMaterial color="#cfff88" transparent opacity={0.65} /></mesh>
+        <mesh rotation={[0.7, 0.3, 0]}><torusGeometry args={[0.3, 0.009, 6, 40]} /><meshBasicMaterial color="#c5a5dc" transparent opacity={0.55} /></mesh>
       </group>
       <group ref={cage} position={[0, 0.08, 0]}>
         <mesh scale={[(0.72 + maturity * 0.2) * appearance.cageScale, (1.12 + maturity * 0.25) * appearance.cageScale, (0.72 + maturity * 0.2) * appearance.cageScale]}><icosahedronGeometry args={[1, 2]} /><meshBasicMaterial color="#7f9b88" wireframe transparent opacity={appearance.cageOpacity} depthWrite={false} /></mesh>
@@ -336,7 +338,7 @@ export function HybridOrganism({ plant, controller, settings, displayScale, appe
         const angle = index * 2.399963
         const reach = (0.36 + index * 0.018) * appearance.rootSpread
         const rootCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, -0.83, 0), new THREE.Vector3(Math.cos(angle) * 0.15 * appearance.rootSpread, -1.05, Math.sin(angle) * 0.15 * appearance.rootSpread), new THREE.Vector3(Math.cos(angle) * reach, -1.35 - (index % 3) * 0.1, Math.sin(angle) * reach)])
-        return <mesh key={index}><tubeGeometry args={[rootCurve, 28, (0.011 + index * 0.0007) * appearance.rootThickness, 9, false]} /><meshStandardMaterial color={index % 2 ? '#665574' : '#526b5c'} emissive="#26342c" emissiveIntensity={0.16} roughness={0.42} /></mesh>
+        return <mesh key={index}><tubeGeometry args={[rootCurve, 18, (0.011 + index * 0.0007) * appearance.rootThickness, 6, false]} /><meshStandardMaterial color={index % 2 ? '#665574' : '#526b5c'} emissive="#26342c" emissiveIntensity={0.16} roughness={0.42} /></mesh>
       })}
     </group>
   )

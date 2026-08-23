@@ -89,7 +89,7 @@ export function FeedPanel({ active, sourceLabel, onClose }: { active: boolean; s
             <button className={synth.paused ? 'active' : ''} disabled={!synth.running} onClick={() => synthPlantSource.pauseTransport()}>Ⅱ PAUSE</button>
             <button disabled={!synth.running} onClick={() => void controller.stop()}>■ STOP</button>
             <button className="synth-generate" onClick={() => void generateAndPlay()}>✦ SYNTH GENERATE + PLAY</button>
-            <div className={`transport-clock${synth.running && !synth.paused ? ' live' : ''}`}><i /><span>CLOCK</span><b>{synth.bpm} BPM</b></div>
+            <div className={`transport-clock${synth.running && !synth.paused ? ' live' : ''}`} title="Sample onsets are scheduled against AudioContext.currentTime"><i /><span>AUDIO CLOCK</span><b>{Math.round(synth.bpm * synth.speed)} BPM</b></div>
             <div className="transport-position"><span>STEP</span><b>{synth.currentStep < 0 ? '--' : String(synth.currentStep + 1).padStart(2, '0')}</b></div>
           </div>
           <div className="synthplant-params">

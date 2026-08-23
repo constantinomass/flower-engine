@@ -6,8 +6,8 @@ import type { AudioPlantController } from '../../app/AudioPlantController'
 export function SporeField({ controller, intensity = 1 }: { controller: AudioPlantController; intensity?: number }) {
   const points = useRef<THREE.Points>(null)
   const positions = useMemo(() => {
-    const data = new Float32Array(240 * 3)
-    for (let i = 0; i < 240; i += 1) {
+    const data = new Float32Array(144 * 3)
+    for (let i = 0; i < 144; i += 1) {
       const angle = i * 2.39996
       const radius = 0.7 + ((i * 37) % 100) / 52
       data[i * 3] = Math.cos(angle) * radius
@@ -18,6 +18,8 @@ export function SporeField({ controller, intensity = 1 }: { controller: AudioPla
   }, [])
   useFrame(({ clock }) => {
     if (!points.current) return
+    if (intensity <= 0.01) { points.current.visible = false; return }
+    points.current.visible = true
     const reactive = controller.getReactive()
     points.current.rotation.y = clock.elapsedTime * (0.015 + reactive.turbulence * 0.06)
     const material = points.current.material as THREE.PointsMaterial

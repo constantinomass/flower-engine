@@ -54,16 +54,17 @@ export class AudioEngine {
   }
 
   private toReactive(frame: AudioFrame): ReactiveVisualState {
-    const attack = frame.transient > this.reactive.pulse ? 0.72 : 0.12
+    const features = frame.semantic
+    const attack = features.transientStrength > this.reactive.pulse ? 0.68 : 0.1
     return {
-      pulse: lerp(this.reactive.pulse, Math.min(1, frame.beatProbability), attack),
-      tension: lerp(this.reactive.tension, Math.min(1, frame.highMid + frame.transient * 0.4), 0.16),
-      displacement: lerp(this.reactive.displacement, Math.min(1, frame.rms * 3 + frame.bass * 0.4), 0.2),
-      luminosity: lerp(this.reactive.luminosity, Math.min(1, 0.15 + frame.rms * 2 + frame.high), 0.12),
-      particleExcitation: lerp(this.reactive.particleExcitation, Math.min(1, frame.high + frame.transient), 0.18),
-      turbulence: lerp(this.reactive.turbulence, Math.min(1, frame.flatness * 0.7 + frame.transient), 0.08),
-      bloom: lerp(this.reactive.bloom, Math.min(1, frame.rms + frame.centroid), 0.08),
-      movementRate: lerp(this.reactive.movementRate, Math.min(1, 0.08 + frame.rms * 2 + frame.transient), 0.1),
+      pulse: lerp(this.reactive.pulse, features.transientStrength, attack),
+      tension: lerp(this.reactive.tension, Math.min(1, features.highMidEnergy * 0.72 + features.spectralFlux * 0.42), 0.14),
+      displacement: lerp(this.reactive.displacement, Math.min(1, features.overallEnergy * 0.72 + features.bassEnergy * 0.38), 0.18),
+      luminosity: lerp(this.reactive.luminosity, Math.min(1, 0.08 + features.overallEnergy * 0.58 + features.trebleEnergy * 0.45), 0.1),
+      particleExcitation: lerp(this.reactive.particleExcitation, Math.min(1, features.trebleEnergy * 0.68 + features.transientStrength * 0.52), 0.16),
+      turbulence: lerp(this.reactive.turbulence, Math.min(1, frame.flatness * 0.5 + features.spectralFlux * 0.62), 0.07),
+      bloom: lerp(this.reactive.bloom, Math.min(1, features.overallEnergy * 0.62 + frame.tonalConfidence * 0.28), 0.07),
+      movementRate: lerp(this.reactive.movementRate, Math.min(1, 0.04 + features.overallEnergy * 0.62 + features.transientStrength * 0.36), 0.09),
     }
   }
 }

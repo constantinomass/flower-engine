@@ -1,5 +1,5 @@
 import { Canvas } from '@react-three/fiber'
-import { ContactShadows, OrbitControls } from '@react-three/drei'
+import { OrbitControls } from '@react-three/drei'
 import type { PlantMind } from '../../types/plant'
 import type { AudioPlantController } from '../../app/AudioPlantController'
 import { HybridOrganism } from '../hybrid/HybridOrganism'
@@ -13,11 +13,10 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 
 export function HabitatScene({ plant, controller, plantScale = 1, visualSettings, environmentSettings, appearance = defaultLabAppearance, autoRotate = true, cameraResetToken = 0, onReady }: { plant: PlantMind; controller: AudioPlantController; plantScale?: number; visualSettings: VisualSettings; environmentSettings: EnvironmentSettings; appearance?: LabAppearanceSettings; autoRotate?: boolean; cameraResetToken?: number; onReady?: () => void }) {
   return (
-    <Canvas shadows dpr={[1, 1.35]} camera={{ position: [0, 0.25, 3.15], fov: 38 }} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }} onCreated={onReady}>
+    <Canvas dpr={1} camera={{ position: [0, 0.25, 3.15], fov: 38 }} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }} onCreated={onReady}>
       <SetEnvironment settings={environmentSettings} lightMultiplier={appearance.lightResponse} />
       <HybridOrganism plant={plant} controller={controller} displayScale={plantScale} settings={visualSettings} appearance={appearance} />
       <SporeField controller={controller} intensity={visualSettings.particles} />
-      <ContactShadows position={[0, -1.65, 0]} opacity={environmentSettings.scenario === 'cyclorama' ? 0.16 : 0.42} scale={4} blur={2.8} far={4} resolution={256} frames={1} color="#000000" />
       <PlantCameraControls resetToken={cameraResetToken} autoRotate={autoRotate} />
     </Canvas>
   )
