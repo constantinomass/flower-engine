@@ -1,0 +1,56 @@
+export type AudioSourceType = 'microphone' | 'file' | 'synthplant' | 'system' | 'stream'
+
+export interface AudioSource {
+  readonly id: string
+  readonly type: AudioSourceType
+  readonly label: string
+  start(context: AudioContext): Promise<void>
+  stop(): Promise<void>
+  getAudioNode(): AudioNode
+}
+
+export interface AudioFrame {
+  timestamp: number
+  spectrum: number[]
+  chroma: number[]
+  dominantPitchClass: number
+  tonalConfidence: number
+  rms: number
+  peak: number
+  bass: number
+  lowMid: number
+  mid: number
+  highMid: number
+  high: number
+  centroid: number
+  flatness: number
+  transient: number
+  beatProbability: number
+}
+
+export interface MusicClassification {
+  category: 'ambient' | 'rhythmic-electronic' | 'organic-acoustic' | 'noise-industrial' | 'melodic-tonal' | 'hybrid'
+  confidence: number
+  tags: string[]
+}
+
+export interface AudioFeatureSummary extends Omit<AudioFrame, 'timestamp'> {
+  duration: number
+  frameCount: number
+}
+
+export interface ReactiveVisualState {
+  pulse: number
+  tension: number
+  displacement: number
+  luminosity: number
+  particleExcitation: number
+  turbulence: number
+  bloom: number
+  movementRate: number
+}
+
+export const dormantReactiveState: ReactiveVisualState = {
+  pulse: 0, tension: 0.08, displacement: 0.03, luminosity: 0.12,
+  particleExcitation: 0, turbulence: 0.05, bloom: 0.03, movementRate: 0.08,
+}
