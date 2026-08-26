@@ -47,7 +47,7 @@ interface TrackRuntime {
 export class SynthPlantSource implements AudioSource {
   readonly id = 'synthplant'
   readonly type = 'synthplant' as const
-  get label() { return `Synthplant · ${this.snapshot.tracks.length} samples` }
+  get label() { return `Plant Synth · Step sampler · ${this.snapshot.tracks.length} samples` }
 
   private files = new Map<number, File>()
   private output?: GainNode
