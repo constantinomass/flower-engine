@@ -48,7 +48,7 @@ class VideoMixBus {
 
   getRoutedLayers(): VideoLayerState[] {
     const snapshot = videoLayerEngine.getSnapshot()
-    return snapshot.layers.filter((layer) => layer.visible && layer.outputEnabled && (snapshot.compositeMode === 'merged' || layer.id === snapshot.activeLayerId))
+    return snapshot.layers.filter((layer) => layer.mixEnabled && (snapshot.compositeMode === 'merged' || layer.id === snapshot.activeLayerId))
   }
 
   render(now = performance.now(), audioEnergy = 0): boolean {

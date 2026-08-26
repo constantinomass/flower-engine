@@ -1,18 +1,44 @@
-import { useRef, useState, type DragEvent } from 'react'
+import { useRef, useState, type DragEvent, type MouseEvent } from 'react'
+import type { VideoBlendMode, VideoProcessSettings } from '../../types/video'
 import { videoLayerEngine } from '../../video/VideoLayerEngine'
-import { useVideoLayers } from '../../video/useVideoLayers'
 import { videoOutputRouter } from '../../video/VideoOutputRouter'
+import { useVideoLayers } from '../../video/useVideoLayers'
 import { useVideoOutput } from '../../video/useVideoOutput'
 import { LayerMediaBox, ProgramPreviewCanvas, SourceVideoPreview, VideoMixPreviewCanvas } from './VideoPreviewCanvas'
-import type { VideoBlendMode } from '../../types/video'
 
-const processControls = [
-  ['distortion', 'Flow distortion'], ['chromaticShift', 'Chromatic split'], ['scanlines', 'Signal lines'], ['kaleidoscope', 'Kaleidoscope'], ['posterize', 'Posterize'],
-] as const
-
-function EyeIcon({ open }: { open: boolean }) {
-  return <svg viewBox="0 0 24 16" aria-hidden="true"><path d="M1.5 8S5.3 2.2 12 2.2 22.5 8 22.5 8 18.7 13.8 12 13.8 1.5 8 1.5 8Z" /><circle cx="12" cy="8" r="2.8" />{!open && <path className="eye-slash" d="M3 1.5 21 14.5" />}</svg>
+interface ProcessControl {
+  key: keyof VideoProcessSettings
+  label: string
+  min: number
+  max: number
 }
+
+const effectRacks: Array<{ name: string; description: string; controls: ProcessControl[] }> = [
+  { name: 'FORM', description: 'Reshape the moving image', controls: [
+    { key: 'distortion', label: 'Flow', min: 0, max: 1 }, { key: 'mirror', label: 'Mirror', min: 0, max: 1 }, { key: 'kaleidoscope', label: 'Radial fold', min: 0, max: 1 },
+  ] },
+  { name: 'SIGNAL', description: 'Break the image structure', controls: [
+    { key: 'pixelation', label: 'Pixel field', min: 0, max: 1 }, { key: 'posterize', label: 'Colour steps', min: 0, max: 1 }, { key: 'scanlines', label: 'Signal lines', min: 0, max: 1 },
+  ] },
+  { name: 'COLOUR', description: 'Rebuild chromatic character', controls: [
+    { key: 'chromaticShift', label: 'Spectral split', min: 0, max: 1 }, { key: 'contrast', label: 'Contrast', min: 0.5, max: 2 }, { key: 'saturation', label: 'Colour density', min: 0, max: 2 }, { key: 'invert', label: 'Negative', min: 0, max: 1 },
+  ] },
+]
+
+const looks: Record<string, VideoProcessSettings> = {
+  clean: { distortion: 0, chromaticShift: 0, scanlines: 0, kaleidoscope: 0, posterize: 0, pixelation: 0, mirror: 0, contrast: 1, saturation: 1, invert: 0 },
+  spectral: { distortion: 0.18, chromaticShift: 0.72, scanlines: 0.08, kaleidoscope: 0.14, posterize: 0, pixelation: 0, mirror: 0.18, contrast: 1.18, saturation: 1.45, invert: 0 },
+  fracture: { distortion: 0.54, chromaticShift: 0.28, scanlines: 0.16, kaleidoscope: 0.82, posterize: 0.16, pixelation: 0.08, mirror: 0.48, contrast: 1.3, saturation: 1.16, invert: 0 },
+  signal: { distortion: 0.31, chromaticShift: 0.18, scanlines: 0.88, kaleidoscope: 0, posterize: 0.42, pixelation: 0.35, mirror: 0, contrast: 1.58, saturation: 0.58, invert: 0.06 },
+  alien: { distortion: 0.34, chromaticShift: 0.46, scanlines: 0.14, kaleidoscope: 0.36, posterize: 0.08, pixelation: 0.03, mirror: 0.66, contrast: 1.42, saturation: 1.7, invert: 0.18 },
+}
+
+const blendModes: Array<[VideoBlendMode, string]> = [
+  ['normal', 'Normal'], ['screen', 'Screen / Light'], ['add', 'Add / Energy'], ['multiply', 'Multiply / Shadow'],
+  ['lighten', 'Lighten'], ['darken', 'Darken'], ['exclusion', 'Exclusion'], ['subtract', 'Difference'],
+]
+
+const stop = (event: MouseEvent<HTMLElement>) => event.stopPropagation()
 
 export function VideoLabSection() {
   const snapshot = useVideoLayers()
@@ -23,64 +49,113 @@ export function VideoLabSection() {
   const addFiles = (files: FileList | File[]) => videoLayerEngine.addFiles(Array.from(files))
   const drop = (event: DragEvent<HTMLElement>) => { event.preventDefault(); setDragging(false); addFiles(event.dataTransfer.files) }
   const activeLayer = snapshot.layers.find((layer) => layer.id === snapshot.activeLayerId)
-  const mixedLayers = snapshot.layers.filter((layer) => layer.visible && layer.outputEnabled && (snapshot.compositeMode === 'merged' || layer.id === snapshot.activeLayerId))
+  const mixedLayers = snapshot.layers.filter((layer) => layer.mixEnabled && (snapshot.compositeMode === 'merged' || layer.id === snapshot.activeLayerId))
   const mixIsPlaying = mixedLayers.some((layer) => layer.playing)
-  const mixIsPaused = mixedLayers.some((layer) => !layer.playing)
-  const mixStatus = !mixedLayers.length ? 'NO ROUTE' : mixIsPlaying && mixIsPaused ? 'PARTIAL' : mixIsPlaying ? 'PLAYING' : 'PAUSED'
+  const mixHasPaused = mixedLayers.some((layer) => !layer.playing)
+  const mixStatus = !mixedLayers.length ? 'EMPTY' : mixIsPlaying && mixHasPaused ? 'PARTIAL' : mixIsPlaying ? 'PLAYING' : 'HELD'
   const displayLayers = [...snapshot.layers].reverse()
-  return <section className="lab-section video-lab-section">
-    <p className="eyebrow">VIDEO LAB · LIVE MODULE MIXER</p>
-    <div className="video-output-console">
-      <figure><figcaption><span>PREVIEW · ACTIVE SOURCE</span><b>{activeLayer?.name ?? 'NO INPUT'}</b></figcaption>{activeLayer ? <SourceVideoPreview layerId={activeLayer.id} /> : <div className="video-monitor-empty">SELECT A VIDEO LAYER</div>}</figure>
-      <figure className="mix-monitor"><figcaption><span>VIDEO MIX · LIVE BUS</span><b>{mixedLayers.length ? `${mixedLayers.length} MODULES · ${mixStatus}` : mixStatus}</b></figcaption><VideoMixPreviewCanvas /></figure>
-      <figure className="program-monitor"><figcaption><span>MAIN PREVIEW · PRODUCER FEED</span><b>{output.canvasReady ? `${output.programOpen ? 'LIVE' : 'READY'} · ${mixStatus}` : 'WAITING'}</b></figcaption><ProgramPreviewCanvas /></figure>
+  const setProcess = (key: keyof VideoProcessSettings, value: number) => videoLayerEngine.setProcesses({ [key]: value } as Partial<VideoProcessSettings>)
+
+  return <section className="lab-section vl-shell">
+    <header className="vl-titlebar">
+      <div><p className="eyebrow">VISUAL SET LABORATORY</p><h3>Video architecture</h3></div>
+      <output className={snapshot.setEnabled ? 'is-live' : ''} aria-live="polite"><i />{snapshot.setEnabled ? 'MIX APPLIED TO PLANT SET' : 'LAB ISOLATED FROM PLANT SET'}</output>
+    </header>
+
+    <div className="vl-flow" aria-label="Video signal path">
+      <span><b>01</b>SOURCES<small>{snapshot.layers.length} LOADED</small></span><i>→</i>
+      <span><b>02</b>MIX<small>{mixedLayers.length} ACTIVE</small></span><i>→</i>
+      <span className={snapshot.setEnabled ? 'is-live' : ''}><b>03</b>PLANT SET<small>{snapshot.setEnabled ? 'LIVE' : 'LAB ONLY'}</small></span><i>→</i>
+      <span><b>04</b>OUTPUT<small>{output.programOpen ? 'PRODUCER LIVE' : 'MAIN PREVIEW'}</small></span>
     </div>
-    <div className="video-routing-actions"><button disabled={!activeLayer} onClick={() => videoLayerEngine.takeActiveToOutput()}>SEND ACTIVE → MAIN + PRODUCER</button><button disabled={!snapshot.layers.some((layer) => layer.visible)} onClick={() => videoLayerEngine.sendVisibleToOutput()}>SEND VISIBLE → MAIN + PRODUCER</button><button disabled={!snapshot.layers.some((layer) => layer.outputEnabled)} onClick={() => videoLayerEngine.clearOutput()}>CLEAR MAIN + PRODUCER</button><button className={output.programOpen ? 'active' : ''} disabled={!output.canvasReady} onClick={() => void (output.programOpen ? videoOutputRouter.closeProgram() : videoOutputRouter.openProgram())}>{output.programOpen ? '■ CLOSE PRODUCER' : '↗ OPEN PRODUCER'}</button></div>
-    <div className="program-output-actions"><small>{snapshot.layers.filter((layer) => layer.outputEnabled && layer.visible).length} LAYERS SENT · Main preview and producer window share the same clean routed canvas · HDMI/USB fullscreen ready</small></div>
-    <div className={`video-drop-zone${dragging ? ' dragging' : ''}`} onDragEnter={(event) => { event.preventDefault(); setDragging(true) }} onDragOver={(event) => event.preventDefault()} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false) }} onDrop={drop}>
-      <strong>{dragging ? 'RELEASE VISUAL LAYERS' : 'DROP VIDEO / GIF · MAX 4 LAYERS'}</strong>
-      <small>MP4 · MOV · WEBM · OGV · GIF · decoded locally</small>
-      <button onClick={() => input.current?.click()}>ADD VISUAL</button>
-      <input ref={input} hidden multiple type="file" accept="video/*,image/gif,.mp4,.m4v,.mov,.webm,.ogv,.gif" onChange={(event) => { if (event.target.files) addFiles(event.target.files); event.target.value = '' }} />
+
+    <div className="vl-monitors">
+      <figure><figcaption><span>SOURCE INSPECTOR</span><b>{activeLayer?.name ?? 'NO SOURCE'}</b></figcaption>{activeLayer ? <SourceVideoPreview layerId={activeLayer.id} /> : <div className="video-monitor-empty">SELECT A SOURCE MODULE</div>}</figure>
+      <figure className="vl-mix-monitor"><figcaption><span>LAB MIX · BEFORE SET</span><b>{mixStatus}</b></figcaption><VideoMixPreviewCanvas /></figure>
+      <figure className={snapshot.setEnabled ? 'vl-program-monitor is-live' : 'vl-program-monitor'}><figcaption><span>PLANT SET · MAIN OUTPUT</span><b>{snapshot.setEnabled ? 'SET LIVE' : 'SET OFF'}</b></figcaption><ProgramPreviewCanvas /></figure>
     </div>
-    <div className="video-master-transport">
-      <button className={mixIsPlaying ? 'active' : ''} onClick={() => void videoLayerEngine.playOutput()} disabled={!mixedLayers.length || !mixIsPaused}>▶ PLAY MAIN MIX</button>
-      <button className={mixedLayers.length && !mixIsPlaying ? 'active' : ''} onClick={() => videoLayerEngine.pauseOutput()} disabled={!mixIsPlaying}>Ⅱ PAUSE MAIN MIX</button>
-      <button onClick={() => videoLayerEngine.clear()} disabled={!snapshot.layers.length}>CLEAR SOURCES</button>
-    </div>
-    <div className="video-mode-grid">
-      <label><span>COMPOSITE</span><select value={snapshot.compositeMode} onChange={(event) => videoLayerEngine.setCompositeMode(event.target.value as 'merged' | 'single')}><option value="merged">MERGED LAYERS</option><option value="single">SINGLE LAYER</option></select></label>
-      <label className="video-switch"><input type="checkbox" checked={snapshot.autoPreview} onChange={(event) => videoLayerEngine.setAutoPreview(event.target.checked)} /><i /><span>AUTO PREVIEW</span></label>
-      <label className="video-switch"><input type="checkbox" checked={snapshot.synchronized} onChange={(event) => videoLayerEngine.setSynchronized(event.target.checked)} /><i /><span>PHASE SYNC</span></label>
-      <label className="video-switch"><input type="checkbox" checked={snapshot.loop} onChange={(event) => videoLayerEngine.setLoop(event.target.checked)} /><i /><span>LOOP</span></label>
-    </div>
-    <div className="video-layer-list">
-      <div className="video-mixer-heading"><strong>VIDEO MODULE MIXER</strong><small>TOP LAYER FIRST · MODULES → LIVE BUS → PLANT BACKGROUND</small></div>
-      {displayLayers.map((layer, index) => {
-        const stackIndex = snapshot.layers.findIndex((entry) => entry.id === layer.id)
-        return <article key={layer.id} className={`${snapshot.activeLayerId === layer.id ? 'active ' : ''}${layer.playing ? 'playing ' : ''}${layer.visible ? '' : 'layer-hidden'}`} onClick={() => videoLayerEngine.setActiveLayer(layer.id)}>
-        <LayerMediaBox layerId={layer.id} />
-        <header><i /><b>{String(displayLayers.length - index).padStart(2, '0')}</b><strong title={layer.name}>{layer.name}</strong><small>{layer.mediaKind === 'gif' ? 'GIF LOOP' : layer.duration ? `${layer.duration.toFixed(1)}s` : 'LOADING'}</small></header>
-        <div className="video-layer-actions"><button title="Play layer" onClick={(event) => { event.stopPropagation(); void videoLayerEngine.playLayer(layer.id) }} disabled={layer.playing}>▶</button><button title="Pause layer" onClick={(event) => { event.stopPropagation(); videoLayerEngine.pauseLayer(layer.id) }} disabled={!layer.playing}>Ⅱ</button><button className={`layer-eye${layer.visible ? ' active' : ''}`} title={layer.visible ? 'Hide layer' : 'Show layer'} aria-label={layer.visible ? 'Hide layer' : 'Show layer'} onClick={(event) => { event.stopPropagation(); videoLayerEngine.updateLayer(layer.id, { visible: !layer.visible }) }}><EyeIcon open={layer.visible} /></button><button className={`output-send${layer.outputEnabled ? ' active' : ''}`} title={layer.outputEnabled ? 'Remove from Main and Producer' : 'Send to Main and Producer'} onClick={(event) => { event.stopPropagation(); videoLayerEngine.routeLayer(layer.id, !layer.outputEnabled) }}>{layer.outputEnabled ? 'OUT ✓' : 'SEND'}</button><button title="Move layer up" disabled={stackIndex === snapshot.layers.length - 1} onClick={(event) => { event.stopPropagation(); videoLayerEngine.moveLayer(layer.id, 'up') }}>↑</button><button title="Move layer down" disabled={stackIndex === 0} onClick={(event) => { event.stopPropagation(); videoLayerEngine.moveLayer(layer.id, 'down') }}>↓</button><button title="Delete layer" onClick={(event) => { event.stopPropagation(); videoLayerEngine.removeLayer(layer.id) }}>×</button></div>
-        <label><span>BLEND MODE</span><select value={layer.blendMode} onClick={(event) => event.stopPropagation()} onChange={(event) => videoLayerEngine.updateLayer(layer.id, { blendMode: event.target.value as VideoBlendMode })}><option value="normal">NORMAL</option><option value="multiply">MULTIPLY</option><option value="screen">SCREEN</option><option value="add">LINEAR DODGE / ADD</option><option value="subtract">SUBTRACT</option><option value="darken">DARKEN</option><option value="lighten">LIGHTEN</option><option value="exclusion">EXCLUSION</option></select></label>
-        <label><span>OPACITY</span><input type="range" min="0" max="1" step="0.01" value={layer.opacity} onChange={(event) => videoLayerEngine.updateLayer(layer.id, { opacity: Number(event.target.value) })} /><em>{layer.opacity.toFixed(2)}</em></label>
-        <label><span>AUDIO REACTIVE</span><input type="range" min="0" max="2" step="0.01" value={layer.reactivity} onChange={(event) => videoLayerEngine.updateLayer(layer.id, { reactivity: Number(event.target.value) })} /><em>{layer.reactivity.toFixed(2)}</em></label>
-        <label><span>RATE</span><input type="range" min="0.25" max="2" step="0.01" value={layer.playbackRate} disabled={layer.mediaKind === 'gif'} onChange={(event) => videoLayerEngine.updateLayer(layer.id, { playbackRate: Number(event.target.value) })} /><em>{layer.mediaKind === 'gif' ? 'NATIVE' : `${layer.playbackRate.toFixed(2)}×`}</em></label>
-      </article>})}
-      {!snapshot.layers.length && <small className="empty-presets">Video layers are temporary, local, and separate from permanent plant biology.</small>}
-    </div>
-    <div className="plant-screen-controls">
-      <div className="plant-screen-heading"><div><p className="eyebrow">PLANT MINI-SCREENS</p><small>Optional flower displays · maximum 8 · one shared GPU batch</small></div><label className="video-switch"><input type="checkbox" checked={snapshot.plantScreens.enabled} onChange={(event) => videoLayerEngine.setPlantScreens({ enabled: event.target.checked })} /><i /><span>{snapshot.plantScreens.enabled ? 'ENABLED' : 'OFF'}</span></label></div>
-      <div className="plant-screen-grid">
-        <label><span>CONTENT</span><select value={snapshot.plantScreens.content} onChange={(event) => videoLayerEngine.setPlantScreens({ content: event.target.value as 'video' | 'image' | 'audio' | 'data' })}><option value="video">VIDEO LAYER</option><option value="image">IMAGE / STILL</option><option value="audio">AUDIO SIGNAL</option><option value="data">PLANT DATA</option></select></label>
-        <label><span>SCREENS</span><input type="range" min="1" max="8" step="1" value={snapshot.plantScreens.count} onChange={(event) => videoLayerEngine.setPlantScreens({ count: Number(event.target.value) })} /><em>{snapshot.plantScreens.count}</em></label>
-        <label><span>REACTIVITY</span><input type="range" min="0" max="2" step="0.05" value={snapshot.plantScreens.reactivity} onChange={(event) => videoLayerEngine.setPlantScreens({ reactivity: Number(event.target.value) })} /><em>{snapshot.plantScreens.reactivity.toFixed(2)}</em></label>
+
+    <section className="vl-stage vl-source-stage">
+      <header><div><b>01 · SOURCE RACK</b><small>Import material. Nothing reaches the plant until it enters the Mix and SET is enabled.</small></div><button onClick={() => input.current?.click()}>＋ ADD VIDEO / GIF</button></header>
+      <div className={dragging ? 'vl-drop is-dragging' : 'vl-drop'} onDragEnter={(event) => { event.preventDefault(); setDragging(true) }} onDragOver={(event) => event.preventDefault()} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false) }} onDrop={drop}>
+        <strong>{dragging ? 'RELEASE TO CREATE MODULES' : 'DROP UP TO 4 VIDEO MODULES'}</strong><small>MP4 · MOV · WEBM · OGV · GIF · local decoding</small>
+        <input ref={input} hidden multiple type="file" accept="video/*,image/gif,.mp4,.m4v,.mov,.webm,.ogv,.gif" onChange={(event) => { if (event.target.files) addFiles(event.target.files); event.target.value = '' }} />
       </div>
-      {snapshot.plantScreens.content === 'video' && <label className="plant-screen-source"><span>DESIGNATED VIDEO</span><select value={snapshot.plantScreens.videoLayerId ?? snapshot.activeLayerId ?? ''} onChange={(event) => videoLayerEngine.setPlantScreens({ videoLayerId: event.target.value })}><option value="">NO VIDEO</option>{snapshot.layers.map((layer) => <option key={layer.id} value={layer.id}>{layer.name}</option>)}</select></label>}
-      {snapshot.plantScreens.content === 'image' && <div className="plant-screen-image-source"><label><span>DESIGNATED IMAGE</span><select value={snapshot.plantScreens.imageId ?? ''} onChange={(event) => videoLayerEngine.setPlantScreens({ imageId: event.target.value })}><option value="">NO IMAGE</option>{snapshot.screenImages.map((image) => <option key={image.id} value={image.id}>{image.name}</option>)}</select></label><button onClick={() => imageInput.current?.click()}>ADD IMAGE</button><input ref={imageInput} hidden multiple type="file" accept="image/png,image/jpeg,image/webp,image/avif" onChange={(event) => { if (event.target.files) videoLayerEngine.addScreenImages(Array.from(event.target.files)); event.target.value = '' }} /></div>}
-    </div>
-    <div className="video-processes"><p className="eyebrow">GENERATIVE VIDEO PROCESSES</p>{processControls.map(([key, label]) => <label key={key}><span>{label}</span><input type="range" min="0" max="1" step="0.01" value={snapshot.processes[key]} onChange={(event) => videoLayerEngine.setProcesses({ [key]: Number(event.target.value) })} /><em>{snapshot.processes[key].toFixed(2)}</em></label>)}</div>
-    {snapshot.error && <p className="source-warning">{snapshot.error}</p>}
-    {output.error && <p className="source-warning">{output.error}</p>}
+      <div className="vl-source-options">
+        <label><input type="checkbox" checked={snapshot.autoPreview} onChange={(event) => videoLayerEngine.setAutoPreview(event.target.checked)} /><span>AUTO-START NEW SOURCES</span></label>
+        <label><input type="checkbox" checked={snapshot.loop} onChange={(event) => videoLayerEngine.setLoop(event.target.checked)} /><span>LOOP SOURCES</span></label>
+        <label><input type="checkbox" checked={snapshot.synchronized} onChange={(event) => videoLayerEngine.setSynchronized(event.target.checked)} /><span>SYNC PLAYHEADS</span></label>
+      </div>
+    </section>
+
+    <section className="vl-stage vl-mix-stage">
+      <header><div><b>02 · MODULE MIXER</b><small>Top module is visually in front. Only modules marked IN MIX enter the live composite.</small></div><output>{mixedLayers.length} IN MIX</output></header>
+      <div className="vl-mix-toolbar">
+        <button className={snapshot.compositeMode === 'merged' ? 'active' : ''} onClick={() => videoLayerEngine.setCompositeMode('merged')}>STACK MIX</button>
+        <button className={snapshot.compositeMode === 'single' ? 'active' : ''} onClick={() => videoLayerEngine.setCompositeMode('single')}>SOLO SELECTED</button>
+        <button onClick={() => videoLayerEngine.addAllToMix()} disabled={!snapshot.layers.length}>ALL → MIX</button>
+        <button onClick={() => videoLayerEngine.clearMix()} disabled={!snapshot.layers.some((layer) => layer.mixEnabled)}>CLEAR MIX</button>
+        <button className={mixIsPlaying ? 'active' : ''} onClick={() => void videoLayerEngine.playOutput()} disabled={!mixedLayers.length || !mixHasPaused}>▶ PLAY MIX</button>
+        <button onClick={() => videoLayerEngine.pauseOutput()} disabled={!mixIsPlaying}>Ⅱ HOLD MIX</button>
+      </div>
+      <div className="vl-module-list">
+        {displayLayers.map((layer, index) => {
+          const stackIndex = snapshot.layers.findIndex((entry) => entry.id === layer.id)
+          return <article key={layer.id} className={`${snapshot.activeLayerId === layer.id ? 'is-selected ' : ''}${layer.mixEnabled ? 'is-mixed ' : ''}`} onClick={() => videoLayerEngine.setActiveLayer(layer.id)}>
+            <div className="vl-module-preview"><LayerMediaBox layerId={layer.id} /><span>{layer.playing ? 'PLAY' : 'HOLD'}</span></div>
+            <header><div><small>LAYER {String(displayLayers.length - index).padStart(2, '0')}</small><strong title={layer.name}>{layer.name}</strong></div><button className={layer.mixEnabled ? 'active' : ''} aria-pressed={layer.mixEnabled} onClick={(event) => { stop(event); videoLayerEngine.setLayerInMix(layer.id, !layer.mixEnabled) }}>{layer.mixEnabled ? 'IN MIX ✓' : 'ADD TO MIX'}</button></header>
+            <div className="vl-module-transport">
+              <button onClick={(event) => { stop(event); void videoLayerEngine.playLayer(layer.id) }} disabled={layer.playing}>▶ PLAY</button>
+              <button onClick={(event) => { stop(event); videoLayerEngine.pauseLayer(layer.id) }} disabled={!layer.playing}>Ⅱ HOLD</button>
+              <button onClick={(event) => { stop(event); videoLayerEngine.setActiveLayer(layer.id); videoLayerEngine.soloActiveInMix() }}>SOLO</button>
+              <button title="Move forward" disabled={stackIndex === snapshot.layers.length - 1} onClick={(event) => { stop(event); videoLayerEngine.moveLayer(layer.id, 'up') }}>↑</button>
+              <button title="Move backward" disabled={stackIndex === 0} onClick={(event) => { stop(event); videoLayerEngine.moveLayer(layer.id, 'down') }}>↓</button>
+              <button title="Remove source" onClick={(event) => { stop(event); videoLayerEngine.removeLayer(layer.id) }}>×</button>
+            </div>
+            <div className="vl-module-controls">
+              <label><span>COMPOSITE</span><select value={layer.blendMode} onClick={stop} onChange={(event) => videoLayerEngine.updateLayer(layer.id, { blendMode: event.target.value as VideoBlendMode })}>{blendModes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+              <Range label="MIX LEVEL" value={layer.opacity} min={0} max={1} onValue={(value) => videoLayerEngine.updateLayer(layer.id, { opacity: value })} />
+              <Range label="AUDIO DRIVE" value={layer.reactivity} min={0} max={2} onValue={(value) => videoLayerEngine.updateLayer(layer.id, { reactivity: value })} />
+              <Range label="PLAY SPEED" value={layer.playbackRate} min={0.25} max={2} disabled={layer.mediaKind === 'gif'} onValue={(value) => videoLayerEngine.updateLayer(layer.id, { playbackRate: value })} />
+            </div>
+          </article>
+        })}
+        {!snapshot.layers.length && <div className="vl-empty">Import video or GIF material to create the first module.</div>}
+      </div>
+    </section>
+
+    <section className="vl-stage vl-look-stage">
+      <header><div><b>03 · LOOK RACK</b><small>Non-destructive processors affect the complete moving Mix before it becomes the SET.</small></div></header>
+      <div className="vl-look-presets">{Object.entries(looks).map(([name, settings]) => <button key={name} onClick={() => videoLayerEngine.setProcesses(settings)}>{name.toUpperCase()}</button>)}</div>
+      <div className="vl-effect-racks">{effectRacks.map((rack) => <article key={rack.name}><header><b>{rack.name}</b><small>{rack.description}</small></header>{rack.controls.map((control) => <Range key={control.key} label={control.label} value={snapshot.processes[control.key]} min={control.min} max={control.max} onValue={(value) => setProcess(control.key, value)} />)}</article>)}</div>
+    </section>
+
+    <section className={snapshot.setEnabled ? 'vl-stage vl-set-stage is-live' : 'vl-stage vl-set-stage'}>
+      <header><div><b>04 · PLANT SET OUTPUT</b><small>The LAB Mix remains private until this stage is switched on.</small></div><output>{snapshot.setEnabled ? 'LIVE' : 'OFFLINE'}</output></header>
+      <div className="vl-set-controls">
+        <button className={snapshot.setEnabled ? 'vl-set-switch active' : 'vl-set-switch'} disabled={!mixedLayers.length} onClick={() => videoLayerEngine.setSetEnabled(!snapshot.setEnabled)}>{snapshot.setEnabled ? '■ REMOVE MIX FROM PLANT SET' : '▶ APPLY MIX AS PLANT SET'}</button>
+        <Range label="SET PRESENCE" value={snapshot.setOpacity} min={0} max={1} onValue={(value) => videoLayerEngine.setSetOpacity(value)} />
+        <button className={output.programOpen ? 'active' : ''} disabled={!output.canvasReady} onClick={() => void (output.programOpen ? videoOutputRouter.closeProgram() : videoOutputRouter.openProgram())}>{output.programOpen ? 'CLOSE PRODUCER WINDOW' : 'OPEN PRODUCER WINDOW ↗'}</button>
+      </div>
+      <small className="vl-set-note">Plant SET = the mixed video behind the organism. Producer = the complete plant scene prepared for fullscreen HDMI/USB capture.</small>
+    </section>
+
+    <section className="vl-stage vl-screen-stage">
+      <header><div><b>OPTIONAL · ORGAN SCREENS</b><small>Place selected media on plant mini-screens. This is separate from the background SET.</small></div><label className="vl-toggle"><input type="checkbox" checked={snapshot.plantScreens.enabled} onChange={(event) => videoLayerEngine.setPlantScreens({ enabled: event.target.checked })} /><span>{snapshot.plantScreens.enabled ? 'ON' : 'OFF'}</span></label></header>
+      <div className="vl-screen-controls">
+        <label><span>CONTENT</span><select value={snapshot.plantScreens.content} onChange={(event) => videoLayerEngine.setPlantScreens({ content: event.target.value as 'video' | 'image' | 'audio' | 'data' })}><option value="video">Video source</option><option value="image">Still image</option><option value="audio">Audio signal</option><option value="data">Plant data</option></select></label>
+        <Range label="SCREEN COUNT" value={snapshot.plantScreens.count} min={1} max={8} step={1} onValue={(value) => videoLayerEngine.setPlantScreens({ count: value })} />
+        <Range label="AUDIO DRIVE" value={snapshot.plantScreens.reactivity} min={0} max={2} onValue={(value) => videoLayerEngine.setPlantScreens({ reactivity: value })} />
+      </div>
+      {snapshot.plantScreens.content === 'video' && <label className="vl-wide-select"><span>SCREEN SOURCE</span><select value={snapshot.plantScreens.videoLayerId ?? snapshot.activeLayerId ?? ''} onChange={(event) => videoLayerEngine.setPlantScreens({ videoLayerId: event.target.value })}><option value="">No video</option>{snapshot.layers.map((layer) => <option key={layer.id} value={layer.id}>{layer.name}</option>)}</select></label>}
+      {snapshot.plantScreens.content === 'image' && <div className="vl-image-source"><label><span>STILL SOURCE</span><select value={snapshot.plantScreens.imageId ?? ''} onChange={(event) => videoLayerEngine.setPlantScreens({ imageId: event.target.value })}><option value="">No image</option>{snapshot.screenImages.map((image) => <option key={image.id} value={image.id}>{image.name}</option>)}</select></label><button onClick={() => imageInput.current?.click()}>ADD STILL</button><input ref={imageInput} hidden multiple type="file" accept="image/png,image/jpeg,image/webp,image/avif" onChange={(event) => { if (event.target.files) videoLayerEngine.addScreenImages(Array.from(event.target.files)); event.target.value = '' }} /></div>}
+    </section>
+
+    {snapshot.error && <p className="source-warning" role="alert">{snapshot.error}</p>}
+    {output.error && <p className="source-warning" role="alert">{output.error}</p>}
   </section>
+}
+
+function Range({ label, value, min, max, step = 0.01, disabled = false, onValue }: { label: string; value: number; min: number; max: number; step?: number; disabled?: boolean; onValue: (value: number) => void }) {
+  return <label className="vl-range"><span>{label}</span><input type="range" min={min} max={max} step={step} value={value} disabled={disabled} onChange={(event) => onValue(Number(event.target.value))} /><em>{disabled ? 'NATIVE' : step === 1 ? Math.round(value) : value.toFixed(2)}</em></label>
 }

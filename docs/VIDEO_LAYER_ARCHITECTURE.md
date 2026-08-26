@@ -43,23 +43,23 @@ Synchronized mode aligns playing layers to the first playing layer using duratio
 
 The LAB layer stack follows image-editor ordering: the visually highest layer appears at the top of the list, arrow controls change stacking order, and an eye control changes visibility without stopping or deleting media. Supported GPU blend modes are Normal, Multiply, Screen, Linear Dodge/Add, Subtract, Darken, Lighten, and Exclusion.
 
-Output routing is explicit. Every layer owns an `outputEnabled` send independent of source selection and transport. `SEND ACTIVE → MAIN + PRODUCER`, `SEND VISIBLE → MAIN + PRODUCER`, and `CLEAR MAIN + PRODUCER` provide fast switching; the per-layer `SEND/OUT` button provides individual routing. The live Mix monitor consumes the shared mix canvas. The plant background, embedded Main preview, and external Producer window then consume the same final Three.js canvas, so a routed layer reaches every output without duplicate decoding.
+The signal path is explicit: `Source → Mix → Plant SET → Output`. Importing creates an isolated source module with `mixEnabled: false`. `ADD TO MIX`, `ALL → MIX`, `SOLO`, and `CLEAR MIX` determine the live composite. A separate `setEnabled` switch applies or removes that composite from the plant background, so experimenting in the LAB cannot silently change the visible SET. `setOpacity` controls the background presence without changing source levels.
 
-The master `PLAY MAIN MIX` and `PAUSE MAIN MIX` transport targets only the currently routed mix layers (and only the active layer in Single mode). Source-module transport remains independently controllable. Native `play`, `pause`, and `ended` events are reflected back into typed layer state so the Mix and Producer status indicators describe actual decoder playback rather than an optimistic UI command.
+The master `PLAY MIX` and `HOLD MIX` transport targets only current Mix modules (and only the selected module in Solo mode). Source-module transport remains independently controllable. Native `play`, `pause`, and `ended` events are reflected back into typed layer state so the Mix status describes actual decoder playback rather than an optimistic UI command.
 
 `AUTO PREVIEW` controls only whether newly imported media starts automatically. Manual Play always waits for the first decoded frame and starts the native element even when auto-preview is disabled. Every moving decoded frame is redrawn into the mix bus; paused modules contribute their held frame.
 
-Each layer row hosts its existing native video/image element, so its media box runs at source cadence without creating a second decoder. The selected-source and admin Program monitors mirror at 24 and 20 FPS respectively; the external producer output remains a 60 FPS capture of the final Three canvas. Video surfaces are camera-following background planes, so orbiting or zooming the plant cannot leave Program playback outside the camera view.
+Each source module hosts its existing native video/image element, so its media box runs at source cadence without creating a second decoder. Source Inspector, LAB Mix, and Plant SET monitors have distinct labels and responsibilities. The external Producer output remains a 60 FPS capture of the final Three canvas. The single mixed video surface follows the camera behind the plant, so orbiting or zooming cannot leave playback outside the view.
 
 ## Audio reactivity
 
-Video does not analyse or mutate audio. The compositor reads the validated `ReactiveVisualState` already produced by the Audio Feature Engine. Per-layer reactivity controls opacity and restrained surface expansion; shader processes use the same energy and pulse values for distortion and chromatic movement.
+Video does not analyse or mutate audio. The compositor reads the validated `ReactiveVisualState` already produced by the Audio Feature Engine. Per-module Audio Drive controls its contribution and restrained SET expansion. The Look Rack applies non-destructive Form, Signal, and Colour processors to the complete moving composite: flow, mirror, radial fold, pixel field, colour steps, signal lines, spectral split, contrast, saturation, and negative.
 
 Imported files remain local. Raw video is neither persisted nor uploaded.
 
 ## Output routing
 
-The LAB is the admin pre/mix console. It shows a small preview for every source, a larger active-source monitor, and a preview of the final Program canvas. The producer output opens as a clean resizable window containing only the final Audio Plant render. It can be moved to an HDMI-connected display or a USB capture-device display and switched to fullscreen. Browser security does not permit selecting physical display hardware directly, so routing to that display remains an operating-system action.
+The LAB is the isolated visual-set workspace. Source Inspector previews the selected module, LAB Mix previews the moving composite before it affects Audio Plant, and Plant SET shows the final scene. The Producer output opens as a clean resizable window containing the final Audio Plant render. It can be moved to an HDMI-connected display or a USB capture-device display and switched to fullscreen. Browser security does not permit selecting physical display hardware directly, so routing to that display remains an operating-system action.
 
 `MERGED LAYERS` and `SINGLE LAYER` select what reaches both the final scene and Program output. The admin source monitors remain separate so an operator can inspect material before taking it to the final composition.
 

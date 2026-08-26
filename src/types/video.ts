@@ -9,8 +9,7 @@ export interface VideoLayerState {
   mediaKind: 'video' | 'gif'
   duration: number
   playing: boolean
-  visible: boolean
-  outputEnabled: boolean
+  mixEnabled: boolean
   opacity: number
   reactivity: number
   playbackRate: number
@@ -23,6 +22,11 @@ export interface VideoProcessSettings {
   scanlines: number
   kaleidoscope: number
   posterize: number
+  pixelation: number
+  mirror: number
+  contrast: number
+  saturation: number
+  invert: number
 }
 
 export interface ScreenImageState {
@@ -47,6 +51,8 @@ export interface VideoEngineSnapshot {
   synchronized: boolean
   loop: boolean
   autoPreview: boolean
+  setEnabled: boolean
+  setOpacity: number
   processes: VideoProcessSettings
   screenImages: ScreenImageState[]
   plantScreens: PlantScreenSettings
@@ -61,4 +67,9 @@ export const defaultVideoProcesses: VideoProcessSettings = {
   scanlines: 0.08,
   kaleidoscope: 0,
   posterize: 0,
+  pixelation: 0,
+  mirror: 0,
+  contrast: 1,
+  saturation: 1,
+  invert: 0,
 }

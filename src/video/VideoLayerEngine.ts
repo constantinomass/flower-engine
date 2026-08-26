@@ -25,7 +25,7 @@ class VideoLayerEngine {
   private desiredPlaying = new Set<string>()
   private listeners = new Set<() => void>()
   private syncTimer?: number
-  private snapshot: VideoEngineSnapshot = { layers: [], compositeMode: 'merged', synchronized: true, loop: true, autoPreview: true, processes: { ...defaultVideoProcesses }, screenImages: [], plantScreens: { ...defaultPlantScreens } }
+  private snapshot: VideoEngineSnapshot = { layers: [], compositeMode: 'merged', synchronized: true, loop: true, autoPreview: true, setEnabled: false, setOpacity: 0.86, processes: { ...defaultVideoProcesses }, screenImages: [], plantScreens: { ...defaultPlantScreens } }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener) }
   getSnapshot = () => this.snapshot
@@ -82,7 +82,7 @@ class VideoLayerEngine {
     this.runSyncClock()
   }
 
-  async playAll(): Promise<void> { await Promise.all(this.snapshot.layers.filter((layer) => layer.visible).map((layer) => this.playLayer(layer.id))) }
+  async playAll(): Promise<void> { await Promise.all(this.snapshot.layers.map((layer) => this.playLayer(layer.id))) }
   pauseAll(): void { this.snapshot.layers.forEach((layer) => this.pauseLayer(layer.id)) }
   async playOutput(): Promise<void> { await Promise.all(this.getOutputLayers().map((layer) => this.playLayer(layer.id))) }
   pauseOutput(): void { this.getOutputLayers().forEach((layer) => this.pauseLayer(layer.id)) }
@@ -91,7 +91,9 @@ class VideoLayerEngine {
     const runtime = this.runtimes.get(id)
     if (runtime) { this.desiredPlaying.delete(id); this.releaseRuntime(runtime); this.runtimes.delete(id) }
     const layers = this.snapshot.layers.filter((layer) => layer.id !== id)
-    this.snapshot = { ...this.snapshot, layers, activeLayerId: this.snapshot.activeLayerId === id ? layers[0]?.id : this.snapshot.activeLayerId }
+    const activeLayerId = this.snapshot.activeLayerId === id ? layers[0]?.id : this.snapshot.activeLayerId
+    const setEnabled = this.snapshot.setEnabled && this.hasMix(layers, this.snapshot.compositeMode, activeLayerId)
+    this.snapshot = { ...this.snapshot, layers, activeLayerId, setEnabled }
     this.publish()
     this.runSyncClock()
   }
@@ -103,14 +105,16 @@ class VideoLayerEngine {
     this.runtimes.clear()
     this.desiredPlaying.clear()
     this.snapshot.screenImages.forEach((image) => URL.revokeObjectURL(image.src))
-    this.snapshot = { layers: [], compositeMode: 'merged', synchronized: true, loop: true, autoPreview: true, processes: { ...defaultVideoProcesses }, screenImages: [], plantScreens: { ...defaultPlantScreens } }
+    this.snapshot = { layers: [], compositeMode: 'merged', synchronized: true, loop: true, autoPreview: true, setEnabled: false, setOpacity: 0.86, processes: { ...defaultVideoProcesses }, screenImages: [], plantScreens: { ...defaultPlantScreens } }
   }
 
-  setCompositeMode(compositeMode: VideoCompositeMode): void { this.snapshot = { ...this.snapshot, compositeMode }; this.publish() }
-  setActiveLayer(activeLayerId: string): void { if (this.runtimes.has(activeLayerId)) { this.snapshot = { ...this.snapshot, activeLayerId }; this.publish() } }
+  setCompositeMode(compositeMode: VideoCompositeMode): void { this.snapshot = { ...this.snapshot, compositeMode, setEnabled: this.snapshot.setEnabled && this.hasMix(this.snapshot.layers, compositeMode, this.snapshot.activeLayerId) }; this.publish() }
+  setActiveLayer(activeLayerId: string): void { if (this.runtimes.has(activeLayerId)) { this.snapshot = { ...this.snapshot, activeLayerId, setEnabled: this.snapshot.setEnabled && this.hasMix(this.snapshot.layers, this.snapshot.compositeMode, activeLayerId) }; this.publish() } }
   setSynchronized(synchronized: boolean): void { this.snapshot = { ...this.snapshot, synchronized }; if (synchronized) this.alignAll(); this.publish(); this.runSyncClock() }
   setLoop(loop: boolean): void { this.runtimes.forEach((runtime) => { if (runtime.kind === 'video') runtime.element.loop = loop }); this.snapshot = { ...this.snapshot, loop }; this.publish() }
   setAutoPreview(autoPreview: boolean): void { this.snapshot = { ...this.snapshot, autoPreview }; this.publish() }
+  setSetEnabled(setEnabled: boolean): void { this.snapshot = { ...this.snapshot, setEnabled: setEnabled && this.getOutputLayers().length > 0 }; this.publish() }
+  setSetOpacity(setOpacity: number): void { this.snapshot = { ...this.snapshot, setOpacity: Math.max(0, Math.min(1, setOpacity)) }; this.publish() }
   setProcesses(processes: Partial<VideoProcessSettings>): void { this.snapshot = { ...this.snapshot, processes: { ...this.snapshot.processes, ...processes } }; this.publish() }
   setPlantScreens(patch: Partial<PlantScreenSettings>): void {
     this.snapshot = { ...this.snapshot, plantScreens: { ...this.snapshot.plantScreens, ...patch, count: patch.count === undefined ? this.snapshot.plantScreens.count : Math.max(1, Math.min(8, Math.round(patch.count))), reactivity: patch.reactivity === undefined ? this.snapshot.plantScreens.reactivity : Math.max(0, Math.min(2, patch.reactivity)) } }
@@ -127,20 +131,22 @@ class VideoLayerEngine {
     this.publish()
   }
 
-  takeActiveToOutput(): void {
+  soloActiveInMix(): void {
     if (!this.snapshot.activeLayerId) return
-    this.snapshot = { ...this.snapshot, layers: this.snapshot.layers.map((layer) => ({ ...layer, visible: layer.id === this.snapshot.activeLayerId ? true : layer.visible, outputEnabled: layer.id === this.snapshot.activeLayerId })) }
+    this.snapshot = { ...this.snapshot, compositeMode: 'single', layers: this.snapshot.layers.map((layer) => ({ ...layer, mixEnabled: layer.id === this.snapshot.activeLayerId })) }
     this.publish()
   }
-  routeLayer(id: string, outputEnabled: boolean): void {
+  setLayerInMix(id: string, mixEnabled: boolean): void {
     if (!this.runtimes.has(id)) return
-    this.snapshot = { ...this.snapshot, activeLayerId: outputEnabled && this.snapshot.compositeMode === 'single' ? id : this.snapshot.activeLayerId, layers: this.snapshot.layers.map((layer) => layer.id === id ? { ...layer, outputEnabled, visible: outputEnabled ? true : layer.visible } : layer) }
+    const activeLayerId = mixEnabled && this.snapshot.compositeMode === 'single' ? id : this.snapshot.activeLayerId
+    const layers = this.snapshot.layers.map((layer) => layer.id === id ? { ...layer, mixEnabled } : layer)
+    this.snapshot = { ...this.snapshot, activeLayerId, layers, setEnabled: this.snapshot.setEnabled && this.hasMix(layers, this.snapshot.compositeMode, activeLayerId) }
     this.publish()
   }
-  sendVisibleToOutput(): void { this.snapshot = { ...this.snapshot, layers: this.snapshot.layers.map((layer) => ({ ...layer, outputEnabled: layer.visible })) }; this.publish() }
-  clearOutput(): void { this.snapshot = { ...this.snapshot, layers: this.snapshot.layers.map((layer) => ({ ...layer, outputEnabled: false })) }; this.publish() }
+  addAllToMix(): void { this.snapshot = { ...this.snapshot, compositeMode: 'merged', layers: this.snapshot.layers.map((layer) => ({ ...layer, mixEnabled: true })) }; this.publish() }
+  clearMix(): void { this.snapshot = { ...this.snapshot, layers: this.snapshot.layers.map((layer) => ({ ...layer, mixEnabled: false })), setEnabled: false }; this.publish() }
 
-  updateLayer(id: string, patch: Partial<Pick<VideoLayerState, 'visible' | 'outputEnabled' | 'opacity' | 'reactivity' | 'playbackRate' | 'blendMode'>>): void {
+  updateLayer(id: string, patch: Partial<Pick<VideoLayerState, 'mixEnabled' | 'opacity' | 'reactivity' | 'playbackRate' | 'blendMode'>>): void {
     const previous = this.snapshot.layers.find((layer) => layer.id === id)
     if (!previous) return
     const next = {
@@ -164,7 +170,7 @@ class VideoLayerEngine {
       element.addEventListener('error', () => this.setError(`${file.name} cannot be decoded as GIF`))
       this.runtimes.set(id, { kind: 'gif', element, url })
       element.src = url
-      return { id, name: file.name.replace(/\.[^.]+$/, ''), src: url, mediaKind: 'gif', duration: 0, playing: this.snapshot.autoPreview, visible: true, outputEnabled: true, opacity: index ? 0.58 : 0.82, reactivity: 0.55, playbackRate: 1, blendMode: index ? 'screen' : 'normal' }
+      return { id, name: file.name.replace(/\.[^.]+$/, ''), src: url, mediaKind: 'gif', duration: 0, playing: this.snapshot.autoPreview, mixEnabled: false, opacity: index ? 0.58 : 0.82, reactivity: 0.55, playbackRate: 1, blendMode: index ? 'screen' : 'normal' }
     }
     const element = document.createElement('video')
     element.src = url
@@ -188,7 +194,7 @@ class VideoLayerEngine {
     element.addEventListener('error', () => this.setError(`${file.name} cannot be decoded by this browser`))
     this.runtimes.set(id, { kind: 'video', element, url })
     element.load()
-    return { id, name: file.name.replace(/\.[^.]+$/, ''), src: url, mediaKind: 'video', duration: 0, playing: false, visible: true, outputEnabled: true, opacity: index ? 0.58 : 0.82, reactivity: 0.55, playbackRate: 1, blendMode: index ? 'screen' : 'normal' }
+    return { id, name: file.name.replace(/\.[^.]+$/, ''), src: url, mediaKind: 'video', duration: 0, playing: false, mixEnabled: false, opacity: index ? 0.58 : 0.82, reactivity: 0.55, playbackRate: 1, blendMode: index ? 'screen' : 'normal' }
   }
 
   private patchLayer(id: string, patch: Partial<VideoLayerState>): void {
@@ -202,7 +208,11 @@ class VideoLayerEngine {
   }
 
   private getOutputLayers(): VideoLayerState[] {
-    return this.snapshot.layers.filter((layer) => layer.visible && layer.outputEnabled && (this.snapshot.compositeMode === 'merged' || layer.id === this.snapshot.activeLayerId))
+    return this.snapshot.layers.filter((layer) => layer.mixEnabled && (this.snapshot.compositeMode === 'merged' || layer.id === this.snapshot.activeLayerId))
+  }
+
+  private hasMix(layers: VideoLayerState[], compositeMode: VideoCompositeMode, activeLayerId?: string): boolean {
+    return layers.some((layer) => layer.mixEnabled && (compositeMode === 'merged' || layer.id === activeLayerId))
   }
 
   private alignElement(element: HTMLVideoElement, id: string) {
