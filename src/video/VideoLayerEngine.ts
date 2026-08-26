@@ -1,0 +1,145 @@
+import { defaultVideoProcesses, type VideoCompositeMode, type VideoEngineSnapshot, type VideoLayerState, type VideoProcessSettings } from '../types/video'
+
+const MAX_VIDEO_LAYERS = 4
+const SYNC_INTERVAL_MS = 500
+const isVideoFile = (file: File) => file.type.startsWith('video/') || (!file.type.startsWith('audio/') && /\.(mp4|m4v|mov|webm|ogv)$/i.test(file.name))
+
+interface VideoRuntime {
+  element: HTMLVideoElement
+  url: string
+}
+
+class VideoLayerEngine {
+  private runtimes = new Map<string, VideoRuntime>()
+  private listeners = new Set<() => void>()
+  private syncTimer?: number
+  private snapshot: VideoEngineSnapshot = { layers: [], compositeMode: 'merged', synchronized: true, loop: true, processes: { ...defaultVideoProcesses } }
+
+  subscribe = (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener) }
+  getSnapshot = () => this.snapshot
+  getElement(id: string) { return this.runtimes.get(id)?.element }
+
+  addFiles(files: File[]): number {
+    const available = Math.max(0, MAX_VIDEO_LAYERS - this.snapshot.layers.length)
+    const accepted = files.filter(isVideoFile).slice(0, available)
+    if (!accepted.length) {
+      if (files.some(isVideoFile) && !available) this.setError(`Video layer limit is ${MAX_VIDEO_LAYERS}`)
+      return 0
+    }
+    const created = accepted.map((file, index) => this.createLayer(file, this.snapshot.layers.length + index))
+    this.snapshot = { ...this.snapshot, layers: [...this.snapshot.layers, ...created], activeLayerId: this.snapshot.activeLayerId ?? created[0].id, error: undefined }
+    this.publish()
+    void Promise.allSettled(created.map((layer) => this.playLayer(layer.id)))
+    return created.length
+  }
+
+  async playLayer(id: string): Promise<void> {
+    const runtime = this.runtimes.get(id)
+    const layer = this.snapshot.layers.find((entry) => entry.id === id)
+    if (!runtime || !layer) return
+    runtime.element.loop = this.snapshot.loop
+    runtime.element.playbackRate = layer.playbackRate
+    if (this.snapshot.synchronized) this.alignElement(runtime.element, id)
+    try {
+      await runtime.element.play()
+      this.patchLayer(id, { playing: true })
+      this.runSyncClock()
+    } catch (error) { this.setError(error instanceof Error ? error.message : 'Video playback could not start') }
+  }
+
+  pauseLayer(id: string): void {
+    this.runtimes.get(id)?.element.pause()
+    this.patchLayer(id, { playing: false })
+    this.runSyncClock()
+  }
+
+  async playAll(): Promise<void> { await Promise.all(this.snapshot.layers.filter((layer) => layer.visible).map((layer) => this.playLayer(layer.id))) }
+  pauseAll(): void { this.snapshot.layers.forEach((layer) => this.pauseLayer(layer.id)) }
+
+  removeLayer(id: string): void {
+    const runtime = this.runtimes.get(id)
+    if (runtime) { runtime.element.pause(); runtime.element.removeAttribute('src'); runtime.element.load(); URL.revokeObjectURL(runtime.url); this.runtimes.delete(id) }
+    const layers = this.snapshot.layers.filter((layer) => layer.id !== id)
+    this.snapshot = { ...this.snapshot, layers, activeLayerId: this.snapshot.activeLayerId === id ? layers[0]?.id : this.snapshot.activeLayerId }
+    this.publish()
+    this.runSyncClock()
+  }
+
+  clear(): void { [...this.runtimes.keys()].forEach((id) => this.removeLayer(id)); this.stopSyncClock() }
+  dispose(): void {
+    this.stopSyncClock()
+    this.runtimes.forEach(({ element, url }) => { element.pause(); element.removeAttribute('src'); element.load(); URL.revokeObjectURL(url) })
+    this.runtimes.clear()
+    this.snapshot = { layers: [], compositeMode: 'merged', synchronized: true, loop: true, processes: { ...defaultVideoProcesses } }
+  }
+
+  setCompositeMode(compositeMode: VideoCompositeMode): void { this.snapshot = { ...this.snapshot, compositeMode }; this.publish() }
+  setActiveLayer(activeLayerId: string): void { if (this.runtimes.has(activeLayerId)) { this.snapshot = { ...this.snapshot, activeLayerId }; this.publish() } }
+  setSynchronized(synchronized: boolean): void { this.snapshot = { ...this.snapshot, synchronized }; if (synchronized) this.alignAll(); this.publish(); this.runSyncClock() }
+  setLoop(loop: boolean): void { this.runtimes.forEach(({ element }) => { element.loop = loop }); this.snapshot = { ...this.snapshot, loop }; this.publish() }
+  setProcesses(processes: Partial<VideoProcessSettings>): void { this.snapshot = { ...this.snapshot, processes: { ...this.snapshot.processes, ...processes } }; this.publish() }
+
+  updateLayer(id: string, patch: Partial<Pick<VideoLayerState, 'visible' | 'opacity' | 'reactivity' | 'playbackRate' | 'blendMode'>>): void {
+    const previous = this.snapshot.layers.find((layer) => layer.id === id)
+    if (!previous) return
+    const next = {
+      ...patch,
+      opacity: patch.opacity === undefined ? previous.opacity : Math.max(0, Math.min(1, patch.opacity)),
+      reactivity: patch.reactivity === undefined ? previous.reactivity : Math.max(0, Math.min(2, patch.reactivity)),
+      playbackRate: patch.playbackRate === undefined ? previous.playbackRate : Math.max(0.25, Math.min(2, patch.playbackRate)),
+    }
+    const runtime = this.runtimes.get(id)
+    if (runtime && patch.playbackRate !== undefined) runtime.element.playbackRate = next.playbackRate
+    this.patchLayer(id, next)
+  }
+
+  private createLayer(file: File, index: number): VideoLayerState {
+    const id = `${crypto.randomUUID()}:${file.name}`
+    const url = URL.createObjectURL(file)
+    const element = document.createElement('video')
+    element.src = url
+    element.preload = 'metadata'
+    element.muted = true
+    element.playsInline = true
+    element.loop = this.snapshot.loop
+    element.crossOrigin = 'anonymous'
+    element.addEventListener('loadedmetadata', () => this.patchLayer(id, { duration: Number.isFinite(element.duration) ? element.duration : 0 }))
+    element.addEventListener('ended', () => this.patchLayer(id, { playing: false }))
+    element.addEventListener('error', () => this.setError(`${file.name} cannot be decoded by this browser`))
+    this.runtimes.set(id, { element, url })
+    element.load()
+    return { id, name: file.name.replace(/\.[^.]+$/, ''), src: url, duration: 0, playing: false, visible: true, opacity: index ? 0.58 : 0.82, reactivity: 0.55, playbackRate: 1, blendMode: index ? 'screen' : 'normal' }
+  }
+
+  private patchLayer(id: string, patch: Partial<VideoLayerState>): void {
+    let changed = false
+    const layers = this.snapshot.layers.map((layer) => {
+      if (layer.id !== id) return layer
+      changed = true
+      return { ...layer, ...patch }
+    })
+    if (changed) { this.snapshot = { ...this.snapshot, layers }; this.publish() }
+  }
+
+  private alignElement(element: HTMLVideoElement, id: string) {
+    const leader = this.getLeader(id)
+    if (!leader || !Number.isFinite(element.duration) || element.duration <= 0) return
+    const target = leader.currentTime % element.duration
+    if (Math.abs(element.currentTime - target) > 0.06) element.currentTime = target
+  }
+
+  private alignAll() { this.snapshot.layers.forEach((layer) => { const element = this.runtimes.get(layer.id)?.element; if (element) this.alignElement(element, layer.id) }) }
+  private getLeader(excludeId?: string) { const layer = this.snapshot.layers.find((entry) => entry.id !== excludeId && entry.playing); return layer ? this.runtimes.get(layer.id)?.element : undefined }
+
+  private runSyncClock() {
+    this.stopSyncClock()
+    if (!this.snapshot.synchronized || this.snapshot.layers.filter((layer) => layer.playing).length < 2) return
+    this.syncTimer = window.setTimeout(() => { this.alignAll(); this.runSyncClock() }, SYNC_INTERVAL_MS)
+  }
+  private stopSyncClock() { if (this.syncTimer) window.clearTimeout(this.syncTimer); this.syncTimer = undefined }
+  private setError(error: string) { this.snapshot = { ...this.snapshot, error }; this.publish() }
+  private publish() { this.listeners.forEach((listener) => listener()) }
+}
+
+export const videoLayerEngine = new VideoLayerEngine()
+export { isVideoFile }

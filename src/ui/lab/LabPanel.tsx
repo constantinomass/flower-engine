@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { defaultEnvironmentSettings, lightingPresets, type EnvironmentSettings, type LightingPreset } from '../../types/environment'
 import { defaultLabAppearance, type LabAppearanceSettings, type LabConfiguration } from '../../types/lab'
 import { defaultVisualSettings, type VisualSettings } from '../../types/visual'
+import { VideoLabSection } from './VideoLabSection'
 
 const phenotypePresets: Record<string, Partial<LabAppearanceSettings>> = {
   tendril: { wingCount: 0.72, tierDensity: 1.35, branchSpread: 1.42, lengthVariance: 0.88, curvature: 1.75, asymmetry: 0.42, wingWidth: 0.62, rootSpread: 1.4, budElongation: 1.55 },
@@ -105,6 +106,7 @@ export function LabPanel({ appearance, visual, environment, onAppearance, onVisu
     <h2>Lab room</h2>
     <div className="lab-history-toolbar"><button onClick={onUndo} disabled={!canUndo} aria-label="Previous LAB settings">←</button><button onClick={onRedo} disabled={!canRedo} aria-label="Next LAB settings">→</button><button onClick={onLoadHybrid}>LOAD HYBRID</button><button className="apply-hybrid" onClick={onApplyToHybrid}>APPLY LAB → HYBRID</button></div>
     <p className="lab-isolation-note"><i />Changes remain inside LAB until explicitly applied to the living Hybrid.</p>
+    <VideoLabSection />
     <section className="lab-preset-library"><p className="eyebrow">SAVED PRESETS</p><div className="preset-save"><input value={presetName} maxLength={36} placeholder={`Phenotype ${savedPresets.length + 1}`} onChange={(event) => setPresetName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') savePreset() }} /><button onClick={savePreset}>SAVE CURRENT</button></div>{savedPresets.length ? <div className="saved-preset-list">{savedPresets.map((preset) => <article key={preset.id}><button onClick={() => loadPreset(preset)}><strong>{preset.name}</strong><small>{new Date(preset.createdAt).toLocaleDateString()}</small></button><button className="delete-preset" onClick={() => setSavedPresets((current) => current.filter((item) => item.id !== preset.id))} aria-label={`Delete ${preset.name}`}>×</button></article>)}</div> : <small className="empty-presets">No saved phenotypes yet. Settings stay on this device.</small>}</section>
     <section className="lab-section phenotype-presets"><p className="eyebrow">CASUAL PHENOTYPES</p><div><button onClick={applyCasualPhenotype}>✦ GENERATE CASUAL</button>{Object.entries(phenotypePresets).map(([name, preset]) => <button key={name} onClick={() => onConfiguration({ appearance: { ...appearance, ...preset }, visual, environment })}>{name.toUpperCase()}</button>)}</div><small>Produces an experimental character inside the isolated LAB room.</small></section>
     <section className="lab-section"><p className="eyebrow">FORM · ARCHITECTURE</p>{formControls.map(([key, label, min, max, step]) => <label key={key}><span>{label}</span><input type="range" min={min} max={max} step={step} value={appearance[key]} onChange={(event) => onAppearance({ ...appearance, [key]: Number(event.target.value) })} /><em>{appearance[key].toFixed(2)}</em></label>)}</section>
