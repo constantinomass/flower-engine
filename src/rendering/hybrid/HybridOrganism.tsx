@@ -7,6 +7,7 @@ import type { VisualSettings } from '../../types/visual'
 import { hashString, mulberry32 } from '../../utils/random'
 import { touchDesignerLink } from '../../integrations/touchdesigner/TouchDesignerLink'
 import { abletonMidiLink } from '../../integrations/ableton/AbletonMidiLink'
+import { abletonCvLink } from '../../integrations/ableton/AbletonCvLink'
 import { defaultLabAppearance, type LabAppearanceSettings } from '../../types/lab'
 
 interface Wing {
@@ -91,14 +92,15 @@ function AcousticWing({ wing, index, controller, settings, appearance, eggLines 
     const audio = controller.getAudioFrame()
     const tdSignal = touchDesignerLink.getSignal()
     const ableton = abletonMidiLink.getSignal()
+    const cv = abletonCvLink.getSignal()
     const time = clock.elapsedTime
     if (group.current) {
       const motion = THREE.MathUtils.clamp(settings.motion / 4, 0, 1)
       const lineSpeed = 0.025 + motion * motion * 2.75 + reactive.movementRate * motion * 1.15
-      const linkedWind = settings.wind + tdSignal.wind + ableton.wind * 1.4
+      const linkedWind = settings.wind + tdSignal.wind + ableton.wind * 1.4 + cv.bipolarB * 0.7
       const wind = Math.sin(time * (0.35 + linkedWind * 0.18) + wing.phase) * linkedWind
       const slow = Math.sin(time * lineSpeed + wing.phase)
-      const shock = (audio?.transient ?? 0) * settings.electricShock + tdSignal.shock + ableton.shock
+      const shock = (audio?.transient ?? 0) * settings.electricShock + tdSignal.shock + ableton.shock + cv.pulseB * 0.75
       const transient = (reactive.pulse + ableton.pulse + shock * 0.55) * (index % 2 ? 1 : -1)
       group.current.rotation.x = slow * (0.008 + motion * 0.15) + wind * 0.032 + transient * 0.13 * settings.reactivity
       group.current.rotation.z = Math.cos(time * lineSpeed * 0.62 + wing.phase) * (0.006 + motion * 0.095 + settings.wind * 0.018)
@@ -113,7 +115,7 @@ function AcousticWing({ wing, index, controller, settings, appearance, eggLines 
     }
     if (vein.current) vein.current.emissiveIntensity = (0.18 + reactive.luminosity * 1.1 * settings.glow) * appearance.lightResponse
     if (bud.current) {
-      const scale = (0.72 + reactive.bloom * 1.2 + tdSignal.bloom * 0.65 + ableton.bloom * 0.7 + (reactive.pulse + ableton.pulse) * 0.35) * tdSignal.lineScale
+      const scale = (0.72 + reactive.bloom * 1.2 + tdSignal.bloom * 0.65 + ableton.bloom * 0.7 + cv.a * 0.45 + (reactive.pulse + ableton.pulse + cv.pulseA) * 0.35) * tdSignal.lineScale
       const bloomScale = scale * appearance.flowerScale
       bud.current.scale.set(bloomScale, bloomScale * appearance.budElongation, bloomScale)
       const motion = THREE.MathUtils.clamp(settings.motion / 4, 0, 1)
@@ -186,6 +188,7 @@ function ParticleFlowers({ wings, controller, settings, appearance }: { wings: W
     const reactive = controller.getReactive()
     const audio = controller.getAudioFrame()
     const ableton = abletonMidiLink.getSignal()
+    const cv = abletonCvLink.getSignal()
     const positions = particleData.geometry.attributes.position.array as Float32Array
     const spectrum = audio?.spectrum
     const time = clock.elapsedTime
@@ -193,8 +196,8 @@ function ParticleFlowers({ wings, controller, settings, appearance }: { wings: W
       const offset = index * 3
       const band = spectrum?.[particleData.bands[index]] ?? 0
       const spectrumRadius = band * 0.12 * settings.spectrumSpread
-      const radius = 0.035 + settings.particleSize * 0.025 + spectrumRadius + (reactive.bloom + ableton.bloom) * 0.055
-      const shock = (audio?.transient ?? 0) * settings.electricShock + ableton.shock
+      const radius = 0.035 + settings.particleSize * 0.025 + spectrumRadius + (reactive.bloom + ableton.bloom + cv.a * 0.5) * 0.055
+      const shock = (audio?.transient ?? 0) * settings.electricShock + ableton.shock + cv.pulseB * 0.75
       const flicker = Math.sin(time * (2.2 + shock * 18) + particleData.phases[index]) * (0.006 + shock * 0.055)
       const wind = Math.sin(time * 0.7 + particleData.phases[index] * 0.35) * settings.wind * 0.012
       positions[offset] = particleData.anchors[offset] + particleData.directions[offset] * (radius + flicker) + wind
@@ -229,7 +232,8 @@ function ElectricArcs({ wings, controller, settings }: { wings: Wing[]; controll
     const audio = controller.getAudioFrame()
     const reactive = controller.getReactive()
     const ableton = abletonMidiLink.getSignal()
-    const intensity = Math.min(1, ((audio?.transient ?? 0) * 1.8 + reactive.pulse * 0.45) * settings.electricShock + ableton.shock + ableton.pulse * 0.28)
+    const cv = abletonCvLink.getSignal()
+    const intensity = Math.min(1, ((audio?.transient ?? 0) * 1.8 + reactive.pulse * 0.45) * settings.electricShock + ableton.shock + ableton.pulse * 0.28 + cv.pulseB * 0.8 + cv.gateB * 0.12)
     material.current.opacity = intensity * 0.72
     line.current.visible = intensity > 0.025
     if (intensity <= 0.025) return
@@ -290,17 +294,18 @@ export function HybridOrganism({ plant, controller, settings, displayScale, appe
     const reactive = controller.getReactive()
     const audio = controller.getAudioFrame()
     const ableton = abletonMidiLink.getSignal()
+    const cv = abletonCvLink.getSignal()
     const motion = THREE.MathUtils.clamp(settings.motion / 4, 0, 1)
     const bodySpeed = 0.003 + motion * motion * (0.11 + reactive.movementRate * 0.12)
     touchDesignerLink.pushAudio(audio, reactive)
     if (organism.current) {
       organism.current.rotation.y += delta * bodySpeed
-      const syncLean = ableton.running ? Math.sin(ableton.beatPhase * Math.PI * 2) * 0.018 : 0
+      const syncLean = ableton.running ? Math.sin(ableton.beatPhase * Math.PI * 2) * 0.018 : cv.bipolarA * 0.012
       organism.current.rotation.z = Math.sin(clock.elapsedTime * (0.018 + motion * motion * 0.65)) * (0.004 + motion * 0.095) + syncLean
       organism.current.scale.setScalar(displayScale * (1 + (reactive.pulse + ableton.pulse) * 0.035 * settings.reactivity + ableton.bass * 0.035))
     }
     if (heart.current) {
-      const beat = 1 + (reactive.pulse + ableton.pulse) * 0.32 * settings.reactivity * appearance.corePulse + ableton.energy * 0.08
+      const beat = 1 + (reactive.pulse + ableton.pulse + cv.pulseA * 0.8) * 0.32 * settings.reactivity * appearance.corePulse + (ableton.energy + cv.a * 0.5) * 0.08
       heart.current.scale.set(beat * appearance.coreScale, (1 + reactive.tension * 0.12 * appearance.corePulse) * appearance.coreScale, beat * appearance.coreScale)
       heart.current.rotation.y = -clock.elapsedTime * (0.008 + motion * motion * 0.95 + reactive.movementRate * motion * 0.3)
     }

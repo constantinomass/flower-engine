@@ -1,9 +1,16 @@
-# Ableton Live connection
+# Ableton Live + modular connection
 
-Audio Plant separates audio analysis from transport/control sync:
+Audio Plant deliberately separates sound, transport, and control. They can be used independently or together. Open **Ableton** from the left dock to configure the routes.
 
-- Ableton audio: route **Master Out → BlackHole 2ch**, then choose **Ableton → Capture BlackHole 2ch** in Audio Plant.
-- Clock and control: in Live Preferences → Link/Tempo/MIDI, enable **Sync**, **Track**, and **Remote** for an IAC Driver output. In Audio Plant choose **Ableton → Connect MIDI** and select that IAC input.
+## 1. Audio from Live
+
+Route a Live output to BlackHole, Loopback, a macOS Aggregate Device, or a spare physical audio-interface loopback/input. Select it under **Ableton Audio Feed**. Analysis remains local and raw audio is not uploaded.
+
+## 2. MIDI Clock, transport, notes, and CC
+
+On macOS, enable an IAC Driver bus in **Audio MIDI Setup**. In Live's MIDI preferences, enable **Sync**, **Track**, and **Remote** for the IAC output. Then connect Web MIDI, select the IAC bus, and enable **Sync Synthplant to Live** when Live should own the sequencer clock.
+
+The receiver understands 24 PPQN MIDI Clock, Start, Continue, Stop, and Song Position Pointer. Synthplant advances every six clocks, keeping its sixteenth-note sequence phase-locked to Live. Native Ableton Link is not exposed to ordinary browser applications; MIDI Clock is the browser-safe transport path.
 
 ## Control map
 
@@ -19,4 +26,20 @@ Audio Plant separates audio analysis from transport/control sync:
 | CC 6 | Wind |
 | CC 7 | Continuous shock |
 
-Use MIDI clips or a Max for Live envelope-to-CC device to turn track or master envelopes into these CC values. Audio-derived FFT, bands, transients and tonal colour continue to come from the BlackHole feed, locally in the browser.
+## 3. Modular and CV
+
+The recommended route is:
+
+`modular → protected CV/audio interface → Ableton Live → envelope/CV conversion → MIDI CC → IAC → Audio Plant`
+
+Live CV Tools, an envelope follower, or a Max for Live device can turn modular movement into the CC map above. This keeps calibration and voltage handling inside the modular/audio system while Audio Plant receives normalized MIDI.
+
+An experimental direct stereo monitor is also available. Channel A drives bloom/core pressure; channel B drives wind and shock. It calculates calibrated envelope, polarity, and gate estimates.
+
+- Use an attenuator and a DC-coupled, explicitly CV-safe interface.
+- Never connect Eurorack voltage directly to a normal audio input.
+- Browser/audio drivers may remove true DC, so slow or static voltages may not survive.
+
+Direct CV changes immediate visual behaviour only. It does not mutate the permanent Hybrid genome.
+
+Use MIDI clips or a Max for Live envelope-to-CC device to turn track, master, or modular envelopes into these CC values. Audio-derived FFT, bands, transients, and tonal colour continue to come from the selected audio feed.

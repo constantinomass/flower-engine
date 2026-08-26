@@ -24,7 +24,13 @@ export interface AbletonSnapshot {
   lastEvent: string
   velocityCurve: number
   shockGain: number
+  clockJitterMs: number
 }
+
+export type AbletonTransportEvent =
+  | { type: 'clock'; tick: number; timestamp: number; bpm: number }
+  | { type: 'start' | 'continue' | 'stop'; timestamp: number }
+  | { type: 'position'; tick: number; timestamp: number }
 
 const clamp = (value: number) => Math.max(0, Math.min(1, value))
 
@@ -32,17 +38,20 @@ class AbletonMidiLink {
   private access?: MIDIAccess
   private input?: MIDIInput
   private listeners = new Set<() => void>()
+  private transportListeners = new Set<(event: AbletonTransportEvent) => void>()
   private clockCount = 0
   private lastClockAt = 0
   private smoothedTickMs = 0
+  private clockJitterMs = 0
   private shock = 0
   private shockAt = 0
   private pulse = 0
   private pulseAt = 0
   private controls = { energy: 0, bass: 0, tension: 0, particles: 0, bloom: 0, wind: 0 }
-  private snapshot: AbletonSnapshot = { status: 'disconnected', inputs: [], bpm: 0, running: false, lastEvent: 'AWAITING MIDI', velocityCurve: 1.65, shockGain: 1.4 }
+  private snapshot: AbletonSnapshot = { status: 'disconnected', inputs: [], bpm: 0, running: false, lastEvent: 'AWAITING MIDI', velocityCurve: 1.65, shockGain: 1.4, clockJitterMs: 0 }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener) }
+  subscribeTransport = (listener: (event: AbletonTransportEvent) => void) => { this.transportListeners.add(listener); return () => this.transportListeners.delete(listener) }
   getSnapshot = () => this.snapshot
 
   async connect() {
@@ -101,27 +110,41 @@ class AbletonMidiLink {
     const data = event.data
     if (!data?.length) return
     const status = data[0]
-    const now = performance.now()
+    // Web MIDI implementations do not agree on a receivedTime extension. The
+    // standard Event timestamp is monotonic and therefore suitable for clock
+    // interval and jitter measurement.
+    const now = event.timeStamp || performance.now()
     if (status === 0xf8) {
       if (this.lastClockAt) {
         const tickMs = now - this.lastClockAt
-        if (tickMs > 2 && tickMs < 250) this.smoothedTickMs = this.smoothedTickMs ? this.smoothedTickMs * 0.9 + tickMs * 0.1 : tickMs
+        if (tickMs > 2 && tickMs < 250) {
+          this.smoothedTickMs = this.smoothedTickMs ? this.smoothedTickMs * 0.9 + tickMs * 0.1 : tickMs
+          this.clockJitterMs = this.clockJitterMs * 0.88 + Math.abs(tickMs - this.smoothedTickMs) * 0.12
+        }
       }
       this.lastClockAt = now
       this.clockCount += 1
       if (this.clockCount % 6 === 0) { this.pulse = this.clockCount % 24 === 0 ? 1 : 0.38; this.pulseAt = now }
-      if (this.clockCount % 24 === 0 && this.smoothedTickMs) {
+      if (this.clockCount % 6 === 0 && this.smoothedTickMs) {
         const bpm = Math.round(60000 / (this.smoothedTickMs * 24) * 10) / 10
-        this.update({ ...this.snapshot, bpm, lastEvent: 'CLOCK' })
+        this.update({ ...this.snapshot, bpm, clockJitterMs: this.clockJitterMs, lastEvent: 'CLOCK' })
       }
+      this.emitTransport({ type: 'clock', tick: this.clockCount, timestamp: now, bpm: this.snapshot.bpm })
       return
     }
     if (status === 0xfa || status === 0xfb) {
-      this.clockCount = 0
+      if (status === 0xfa) this.clockCount = 0
       this.update({ ...this.snapshot, running: true, lastEvent: status === 0xfa ? 'PLAY' : 'CONTINUE' })
+      this.emitTransport({ type: status === 0xfa ? 'start' : 'continue', timestamp: now })
       return
     }
-    if (status === 0xfc) { this.update({ ...this.snapshot, running: false, lastEvent: 'STOP' }); return }
+    if (status === 0xfc) { this.update({ ...this.snapshot, running: false, lastEvent: 'STOP' }); this.emitTransport({ type: 'stop', timestamp: now }); return }
+    if (status === 0xf2 && data.length >= 3) {
+      this.clockCount = ((data[1] ?? 0) | ((data[2] ?? 0) << 7)) * 6
+      this.update({ ...this.snapshot, lastEvent: `POSITION ${Math.floor(this.clockCount / 6)}` })
+      this.emitTransport({ type: 'position', tick: this.clockCount, timestamp: now })
+      return
+    }
     const command = status & 0xf0
     if (command === 0x90 && (data[2] ?? 0) > 0) {
       const velocity = clamp((data[2] ?? 0) / 127)
@@ -152,6 +175,8 @@ class AbletonMidiLink {
     this.snapshot = snapshot
     this.listeners.forEach((listener) => listener())
   }
+
+  private emitTransport(event: AbletonTransportEvent) { this.transportListeners.forEach((listener) => listener(event)) }
 }
 
 export const abletonMidiLink = new AbletonMidiLink()

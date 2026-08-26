@@ -32,6 +32,7 @@ export interface SynthPlantSnapshot {
   density: number
   mutation: number
   noise: number
+  clockSource: 'internal' | 'ableton-midi'
 }
 
 interface TrackRuntime {
@@ -63,8 +64,9 @@ export class SynthPlantSource implements AudioSource {
   private nextStepTime = 0
   private schedulerStep = 0
   private random = mulberry32(1)
+  private externalClock = false
   private listeners = new Set<() => void>()
-  private snapshot: SynthPlantSnapshot = { running: false, paused: false, currentStep: -1, sequenceLength: 16, bpm: 108, tracks: [], master: 0.72, speed: 1, density: 0.86, mutation: 0.24, noise: 0.06 }
+  private snapshot: SynthPlantSnapshot = { running: false, paused: false, currentStep: -1, sequenceLength: 16, bpm: 108, tracks: [], master: 0.72, speed: 1, density: 0.86, mutation: 0.24, noise: 0.06, clockSource: 'internal' }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener) }
   getSnapshot = () => this.snapshot
@@ -142,7 +144,7 @@ export class SynthPlantSource implements AudioSource {
     this.snapshot = { ...this.snapshot, running: true, paused: false, currentStep: -1 }
     this.schedulerStep = 0
     this.nextStepTime = context.currentTime + 0.06
-    this.runScheduler()
+    if (!this.externalClock) this.runScheduler()
     this.publish()
   }
 
@@ -161,7 +163,34 @@ export class SynthPlantSource implements AudioSource {
     this.schedulerStep = (this.snapshot.currentStep + 1 + this.snapshot.sequenceLength) % this.snapshot.sequenceLength
     this.nextStepTime = this.context.currentTime + 0.06
     this.snapshot = { ...this.snapshot, paused: false }
-    this.runScheduler()
+    if (!this.externalClock) this.runScheduler()
+    this.publish()
+  }
+
+  setExternalClock(enabled: boolean) {
+    this.externalClock = enabled
+    this.snapshot = { ...this.snapshot, clockSource: enabled ? 'ableton-midi' : 'internal' }
+    if (this.snapshot.running && !this.snapshot.paused) {
+      this.clearScheduler()
+      if (!enabled) this.resyncClock()
+    }
+    this.publish()
+  }
+
+  receiveExternalClock(tick: number, bpm: number) {
+    if (!this.externalClock || !this.context || !this.snapshot.running || this.snapshot.paused) return
+    if (bpm > 20 && bpm < 400) this.snapshot = { ...this.snapshot, bpm }
+    if ((tick - 1) % 6 !== 0) return
+    const step = Math.floor(Math.max(0, tick - 1) / 6) % this.snapshot.sequenceLength
+    this.scheduleStep(step, this.context.currentTime + 0.006)
+  }
+
+  receiveExternalTransport(type: 'start' | 'continue' | 'stop', tick = 0) {
+    if (!this.externalClock || !this.snapshot.running) return
+    if (type === 'stop') { this.pauseTransport(); return }
+    if (this.snapshot.paused) this.resumeTransport()
+    if (type === 'start') this.snapshot = { ...this.snapshot, currentStep: -1 }
+    if (type === 'continue') this.snapshot = { ...this.snapshot, currentStep: Math.floor(tick / 6) % this.snapshot.sequenceLength }
     this.publish()
   }
 
