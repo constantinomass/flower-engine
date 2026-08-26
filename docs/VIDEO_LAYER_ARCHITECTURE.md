@@ -45,6 +45,8 @@ The LAB layer stack follows image-editor ordering: the visually highest layer ap
 
 Output routing is explicit. Every layer owns an `outputEnabled` send independent of source selection and transport. `SEND ACTIVE → MAIN + PRODUCER`, `SEND VISIBLE → MAIN + PRODUCER`, and `CLEAR MAIN + PRODUCER` provide fast switching; the per-layer `SEND/OUT` button provides individual routing. The live Mix monitor consumes the shared mix canvas. The plant background, embedded Main preview, and external Producer window then consume the same final Three.js canvas, so a routed layer reaches every output without duplicate decoding.
 
+The master `PLAY MAIN MIX` and `PAUSE MAIN MIX` transport targets only the currently routed mix layers (and only the active layer in Single mode). Source-module transport remains independently controllable. Native `play`, `pause`, and `ended` events are reflected back into typed layer state so the Mix and Producer status indicators describe actual decoder playback rather than an optimistic UI command.
+
 `AUTO PREVIEW` controls only whether newly imported media starts automatically. Manual Play always waits for the first decoded frame and starts the native element even when auto-preview is disabled. Every moving decoded frame is redrawn into the mix bus; paused modules contribute their held frame.
 
 Each layer row hosts its existing native video/image element, so its media box runs at source cadence without creating a second decoder. The selected-source and admin Program monitors mirror at 24 and 20 FPS respectively; the external producer output remains a 60 FPS capture of the final Three canvas. Video surfaces are camera-following background planes, so orbiting or zooming the plant cannot leave Program playback outside the camera view.

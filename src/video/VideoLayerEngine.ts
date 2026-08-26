@@ -68,6 +68,7 @@ class VideoLayerEngine {
       await this.waitUntilPlayable(runtime.element)
       if (!this.desiredPlaying.has(id)) return
       await runtime.element.play()
+      if (!this.desiredPlaying.has(id)) { runtime.element.pause(); return }
       this.patchLayer(id, { playing: true })
       this.runSyncClock()
     } catch (error) { this.setError(error instanceof Error ? error.message : 'Video playback could not start') }
@@ -83,6 +84,8 @@ class VideoLayerEngine {
 
   async playAll(): Promise<void> { await Promise.all(this.snapshot.layers.filter((layer) => layer.visible).map((layer) => this.playLayer(layer.id))) }
   pauseAll(): void { this.snapshot.layers.forEach((layer) => this.pauseLayer(layer.id)) }
+  async playOutput(): Promise<void> { await Promise.all(this.getOutputLayers().map((layer) => this.playLayer(layer.id))) }
+  pauseOutput(): void { this.getOutputLayers().forEach((layer) => this.pauseLayer(layer.id)) }
 
   removeLayer(id: string): void {
     const runtime = this.runtimes.get(id)
@@ -176,7 +179,12 @@ class VideoLayerEngine {
     element.setAttribute('playsinline', '')
     element.setAttribute('webkit-playsinline', '')
     element.addEventListener('loadedmetadata', () => this.patchLayer(id, { duration: Number.isFinite(element.duration) ? element.duration : 0 }))
-    element.addEventListener('ended', () => this.patchLayer(id, { playing: false }))
+    element.addEventListener('play', () => {
+      if (this.desiredPlaying.has(id)) this.patchLayer(id, { playing: true })
+      else element.pause()
+    })
+    element.addEventListener('pause', () => this.patchLayer(id, { playing: false }))
+    element.addEventListener('ended', () => { this.desiredPlaying.delete(id); this.patchLayer(id, { playing: false }); this.runSyncClock() })
     element.addEventListener('error', () => this.setError(`${file.name} cannot be decoded by this browser`))
     this.runtimes.set(id, { kind: 'video', element, url })
     element.load()
@@ -191,6 +199,10 @@ class VideoLayerEngine {
       return { ...layer, ...patch }
     })
     if (changed) { this.snapshot = { ...this.snapshot, layers }; this.publish() }
+  }
+
+  private getOutputLayers(): VideoLayerState[] {
+    return this.snapshot.layers.filter((layer) => layer.visible && layer.outputEnabled && (this.snapshot.compositeMode === 'merged' || layer.id === this.snapshot.activeLayerId))
   }
 
   private alignElement(element: HTMLVideoElement, id: string) {

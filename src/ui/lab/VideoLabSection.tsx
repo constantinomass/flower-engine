@@ -24,13 +24,16 @@ export function VideoLabSection() {
   const drop = (event: DragEvent<HTMLElement>) => { event.preventDefault(); setDragging(false); addFiles(event.dataTransfer.files) }
   const activeLayer = snapshot.layers.find((layer) => layer.id === snapshot.activeLayerId)
   const mixedLayers = snapshot.layers.filter((layer) => layer.visible && layer.outputEnabled && (snapshot.compositeMode === 'merged' || layer.id === snapshot.activeLayerId))
+  const mixIsPlaying = mixedLayers.some((layer) => layer.playing)
+  const mixIsPaused = mixedLayers.some((layer) => !layer.playing)
+  const mixStatus = !mixedLayers.length ? 'NO ROUTE' : mixIsPlaying && mixIsPaused ? 'PARTIAL' : mixIsPlaying ? 'PLAYING' : 'PAUSED'
   const displayLayers = [...snapshot.layers].reverse()
   return <section className="lab-section video-lab-section">
     <p className="eyebrow">VIDEO LAB · LIVE MODULE MIXER</p>
     <div className="video-output-console">
       <figure><figcaption><span>PREVIEW · ACTIVE SOURCE</span><b>{activeLayer?.name ?? 'NO INPUT'}</b></figcaption>{activeLayer ? <SourceVideoPreview layerId={activeLayer.id} /> : <div className="video-monitor-empty">SELECT A VIDEO LAYER</div>}</figure>
-      <figure className="mix-monitor"><figcaption><span>VIDEO MIX · LIVE BUS</span><b>{mixedLayers.length} MODULES</b></figcaption><VideoMixPreviewCanvas /></figure>
-      <figure className="program-monitor"><figcaption><span>MAIN PREVIEW · PRODUCER FEED</span><b>{output.programOpen ? 'LIVE' : output.canvasReady ? 'READY' : 'WAITING'}</b></figcaption><ProgramPreviewCanvas /></figure>
+      <figure className="mix-monitor"><figcaption><span>VIDEO MIX · LIVE BUS</span><b>{mixedLayers.length ? `${mixedLayers.length} MODULES · ${mixStatus}` : mixStatus}</b></figcaption><VideoMixPreviewCanvas /></figure>
+      <figure className="program-monitor"><figcaption><span>MAIN PREVIEW · PRODUCER FEED</span><b>{output.canvasReady ? `${output.programOpen ? 'LIVE' : 'READY'} · ${mixStatus}` : 'WAITING'}</b></figcaption><ProgramPreviewCanvas /></figure>
     </div>
     <div className="video-routing-actions"><button disabled={!activeLayer} onClick={() => videoLayerEngine.takeActiveToOutput()}>SEND ACTIVE → MAIN + PRODUCER</button><button disabled={!snapshot.layers.some((layer) => layer.visible)} onClick={() => videoLayerEngine.sendVisibleToOutput()}>SEND VISIBLE → MAIN + PRODUCER</button><button disabled={!snapshot.layers.some((layer) => layer.outputEnabled)} onClick={() => videoLayerEngine.clearOutput()}>CLEAR MAIN + PRODUCER</button><button className={output.programOpen ? 'active' : ''} disabled={!output.canvasReady} onClick={() => void (output.programOpen ? videoOutputRouter.closeProgram() : videoOutputRouter.openProgram())}>{output.programOpen ? '■ CLOSE PRODUCER' : '↗ OPEN PRODUCER'}</button></div>
     <div className="program-output-actions"><small>{snapshot.layers.filter((layer) => layer.outputEnabled && layer.visible).length} LAYERS SENT · Main preview and producer window share the same clean routed canvas · HDMI/USB fullscreen ready</small></div>
@@ -41,9 +44,9 @@ export function VideoLabSection() {
       <input ref={input} hidden multiple type="file" accept="video/*,image/gif,.mp4,.m4v,.mov,.webm,.ogv,.gif" onChange={(event) => { if (event.target.files) addFiles(event.target.files); event.target.value = '' }} />
     </div>
     <div className="video-master-transport">
-      <button onClick={() => void videoLayerEngine.playAll()} disabled={!snapshot.layers.length}>▶ ALL</button>
-      <button onClick={() => videoLayerEngine.pauseAll()} disabled={!snapshot.layers.some((layer) => layer.playing)}>Ⅱ ALL</button>
-      <button onClick={() => videoLayerEngine.clear()} disabled={!snapshot.layers.length}>CLEAR</button>
+      <button className={mixIsPlaying ? 'active' : ''} onClick={() => void videoLayerEngine.playOutput()} disabled={!mixedLayers.length || !mixIsPaused}>▶ PLAY MAIN MIX</button>
+      <button className={mixedLayers.length && !mixIsPlaying ? 'active' : ''} onClick={() => videoLayerEngine.pauseOutput()} disabled={!mixIsPlaying}>Ⅱ PAUSE MAIN MIX</button>
+      <button onClick={() => videoLayerEngine.clear()} disabled={!snapshot.layers.length}>CLEAR SOURCES</button>
     </div>
     <div className="video-mode-grid">
       <label><span>COMPOSITE</span><select value={snapshot.compositeMode} onChange={(event) => videoLayerEngine.setCompositeMode(event.target.value as 'merged' | 'single')}><option value="merged">MERGED LAYERS</option><option value="single">SINGLE LAYER</option></select></label>
