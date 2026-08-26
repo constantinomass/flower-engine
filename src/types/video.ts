@@ -1,5 +1,6 @@
 export type VideoBlendMode = 'normal' | 'screen' | 'add'
 export type VideoCompositeMode = 'merged' | 'single'
+export type PlantScreenContent = 'video' | 'image' | 'audio' | 'data'
 
 export interface VideoLayerState {
   id: string
@@ -22,6 +23,21 @@ export interface VideoProcessSettings {
   posterize: number
 }
 
+export interface ScreenImageState {
+  id: string
+  name: string
+  src: string
+}
+
+export interface PlantScreenSettings {
+  enabled: boolean
+  count: number
+  content: PlantScreenContent
+  videoLayerId?: string
+  imageId?: string
+  reactivity: number
+}
+
 export interface VideoEngineSnapshot {
   layers: VideoLayerState[]
   compositeMode: VideoCompositeMode
@@ -29,8 +45,12 @@ export interface VideoEngineSnapshot {
   synchronized: boolean
   loop: boolean
   processes: VideoProcessSettings
+  screenImages: ScreenImageState[]
+  plantScreens: PlantScreenSettings
   error?: string
 }
+
+export const defaultPlantScreens: PlantScreenSettings = { enabled: false, count: 4, content: 'video', reactivity: 0.7 }
 
 export const defaultVideoProcesses: VideoProcessSettings = {
   distortion: 0.08,

@@ -1,8 +1,9 @@
-import { defaultVideoProcesses, type VideoCompositeMode, type VideoEngineSnapshot, type VideoLayerState, type VideoProcessSettings } from '../types/video'
+import { defaultPlantScreens, defaultVideoProcesses, type PlantScreenSettings, type VideoCompositeMode, type VideoEngineSnapshot, type VideoLayerState, type VideoProcessSettings } from '../types/video'
 
 const MAX_VIDEO_LAYERS = 4
 const SYNC_INTERVAL_MS = 500
 const isVideoFile = (file: File) => file.type.startsWith('video/') || (!file.type.startsWith('audio/') && /\.(mp4|m4v|mov|webm|ogv)$/i.test(file.name))
+const isImageFile = (file: File) => file.type.startsWith('image/') || /\.(png|jpe?g|webp|avif)$/i.test(file.name)
 
 interface VideoRuntime {
   element: HTMLVideoElement
@@ -13,7 +14,7 @@ class VideoLayerEngine {
   private runtimes = new Map<string, VideoRuntime>()
   private listeners = new Set<() => void>()
   private syncTimer?: number
-  private snapshot: VideoEngineSnapshot = { layers: [], compositeMode: 'merged', synchronized: true, loop: true, processes: { ...defaultVideoProcesses } }
+  private snapshot: VideoEngineSnapshot = { layers: [], compositeMode: 'merged', synchronized: true, loop: true, processes: { ...defaultVideoProcesses }, screenImages: [], plantScreens: { ...defaultPlantScreens } }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener) }
   getSnapshot = () => this.snapshot
@@ -30,6 +31,16 @@ class VideoLayerEngine {
     this.snapshot = { ...this.snapshot, layers: [...this.snapshot.layers, ...created], activeLayerId: this.snapshot.activeLayerId ?? created[0].id, error: undefined }
     this.publish()
     void Promise.allSettled(created.map((layer) => this.playLayer(layer.id)))
+    return created.length
+  }
+
+  addScreenImages(files: File[]): number {
+    const accepted = files.filter(isImageFile).slice(0, Math.max(0, 4 - this.snapshot.screenImages.length))
+    if (!accepted.length) return 0
+    const created = accepted.map((file) => ({ id: crypto.randomUUID(), name: file.name.replace(/\.[^.]+$/, ''), src: URL.createObjectURL(file) }))
+    const screenImages = [...this.snapshot.screenImages, ...created]
+    this.snapshot = { ...this.snapshot, screenImages, plantScreens: { ...this.snapshot.plantScreens, imageId: this.snapshot.plantScreens.imageId ?? created[0].id } }
+    this.publish()
     return created.length
   }
 
@@ -70,7 +81,8 @@ class VideoLayerEngine {
     this.stopSyncClock()
     this.runtimes.forEach(({ element, url }) => { element.pause(); element.removeAttribute('src'); element.load(); URL.revokeObjectURL(url) })
     this.runtimes.clear()
-    this.snapshot = { layers: [], compositeMode: 'merged', synchronized: true, loop: true, processes: { ...defaultVideoProcesses } }
+    this.snapshot.screenImages.forEach((image) => URL.revokeObjectURL(image.src))
+    this.snapshot = { layers: [], compositeMode: 'merged', synchronized: true, loop: true, processes: { ...defaultVideoProcesses }, screenImages: [], plantScreens: { ...defaultPlantScreens } }
   }
 
   setCompositeMode(compositeMode: VideoCompositeMode): void { this.snapshot = { ...this.snapshot, compositeMode }; this.publish() }
@@ -78,6 +90,10 @@ class VideoLayerEngine {
   setSynchronized(synchronized: boolean): void { this.snapshot = { ...this.snapshot, synchronized }; if (synchronized) this.alignAll(); this.publish(); this.runSyncClock() }
   setLoop(loop: boolean): void { this.runtimes.forEach(({ element }) => { element.loop = loop }); this.snapshot = { ...this.snapshot, loop }; this.publish() }
   setProcesses(processes: Partial<VideoProcessSettings>): void { this.snapshot = { ...this.snapshot, processes: { ...this.snapshot.processes, ...processes } }; this.publish() }
+  setPlantScreens(patch: Partial<PlantScreenSettings>): void {
+    this.snapshot = { ...this.snapshot, plantScreens: { ...this.snapshot.plantScreens, ...patch, count: patch.count === undefined ? this.snapshot.plantScreens.count : Math.max(1, Math.min(8, Math.round(patch.count))), reactivity: patch.reactivity === undefined ? this.snapshot.plantScreens.reactivity : Math.max(0, Math.min(2, patch.reactivity)) } }
+    this.publish()
+  }
 
   updateLayer(id: string, patch: Partial<Pick<VideoLayerState, 'visible' | 'opacity' | 'reactivity' | 'playbackRate' | 'blendMode'>>): void {
     const previous = this.snapshot.layers.find((layer) => layer.id === id)

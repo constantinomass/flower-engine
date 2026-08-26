@@ -14,6 +14,9 @@ VideoLayerCompositor
 VideoTexture · shader processes · blend
         ↓
 Three.js scene behind the organism
+        ↓
+VideoOutputRouter
+admin preview · clean producer window
 ```
 
 ## Performance contract
@@ -26,6 +29,8 @@ Three.js scene behind the organism
 - Phase drift is checked at 500 ms, not per render frame.
 - Paused or hidden layers remain user-controlled; only visible layers create render surfaces.
 - Object URLs and GPU materials/textures are explicitly released.
+- Source thumbnails and the admin Program monitor reuse existing decoded media and refresh at 10 FPS.
+- Producer output is created only on request with `canvas.captureStream(60)`; it does not create a second Three.js renderer.
 
 ## Synchronization and composition
 
@@ -36,3 +41,13 @@ Synchronized mode aligns playing layers to the first playing layer using duratio
 Video does not analyse or mutate audio. The compositor reads the validated `ReactiveVisualState` already produced by the Audio Feature Engine. Per-layer reactivity controls opacity and restrained surface expansion; shader processes use the same energy and pulse values for distortion and chromatic movement.
 
 Imported files remain local. Raw video is neither persisted nor uploaded.
+
+## Output routing
+
+The LAB is the admin pre/mix console. It shows a small preview for every source, a larger active-source monitor, and a preview of the final Program canvas. The producer output opens as a clean resizable window containing only the final Audio Plant render. It can be moved to an HDMI-connected display or a USB capture-device display and switched to fullscreen. Browser security does not permit selecting physical display hardware directly, so routing to that display remains an operating-system action.
+
+`MERGED LAYERS` and `SINGLE LAYER` select what reaches both the final scene and Program output. The admin source monitors remain separate so an operator can inspect material before taking it to the final composition.
+
+## Plant mini-screens
+
+Mini-screens are an optional transient phenotype overlay, disabled by default. Between one and eight wing tips can display one designated video layer, a local still image, an audio signal trace, or compact plant-state data. They do not mutate the genome or remove the particle flowers. All active mini-screens share one instanced mesh/material batch, and video screens reuse the selected layer's existing `HTMLVideoElement` decoder.

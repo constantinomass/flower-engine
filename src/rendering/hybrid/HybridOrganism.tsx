@@ -10,6 +10,8 @@ import { abletonMidiLink } from '../../integrations/ableton/AbletonMidiLink'
 import { abletonCvLink } from '../../integrations/ableton/AbletonCvLink'
 import { defaultLabAppearance, type LabAppearanceSettings } from '../../types/lab'
 import { RareElementFoundation } from './RareElementFoundation'
+import { useVideoLayers } from '../../video/useVideoLayers'
+import { videoLayerEngine } from '../../video/VideoLayerEngine'
 
 interface Wing {
   angle: number
@@ -217,6 +219,106 @@ function ParticleFlowers({ wings, controller, settings, appearance }: { wings: W
   </points>
 }
 
+const screenVertexShader = `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+  }
+`
+
+const screenFragmentShader = `
+  varying vec2 vUv;
+  uniform float uTime;
+  uniform float uEnergy;
+  uniform float uPulse;
+  uniform float uMode;
+  void main() {
+    vec3 background = vec3(0.006, 0.015, 0.012);
+    float grid = step(0.965, fract(vUv.x * 12.0)) * 0.12 + step(0.96, fract(vUv.y * 8.0)) * 0.1;
+    float signal;
+    if (uMode < 0.5) {
+      float wave = 0.5 + sin(vUv.x * 25.0 + uTime * (2.0 + uPulse * 8.0)) * (0.05 + uEnergy * 0.24);
+      signal = smoothstep(0.035, 0.0, abs(vUv.y - wave));
+    } else {
+      float cells = floor(vUv.x * 7.0);
+      float level = 0.12 + 0.72 * fract(sin(cells * 17.31 + uTime * 0.28) * 43758.54) * (0.35 + uEnergy);
+      signal = step(vUv.y, level) * step(0.12, fract(vUv.x * 7.0));
+    }
+    vec3 lime = vec3(0.67, 1.0, 0.38);
+    vec3 purple = vec3(0.72, 0.48, 0.92);
+    vec3 colour = background + grid * purple + signal * mix(lime, purple, uPulse * 0.45);
+    float edge = step(0.018, vUv.x) * step(vUv.x, 0.982) * step(0.025, vUv.y) * step(vUv.y, 0.975);
+    gl_FragColor = vec4(mix(lime * 0.45, colour, edge), 0.94);
+  }
+`
+
+function PlantMiniScreens({ wings, controller, plant }: { wings: Wing[]; controller: AudioPlantController; plant: PlantMind }) {
+  const snapshot = useVideoLayers()
+  const mesh = useRef<THREE.InstancedMesh>(null)
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+  const radialTarget = useMemo(() => new THREE.Vector3(), [])
+  const settings = snapshot.plantScreens
+  const chosenVideoId = settings.videoLayerId ?? snapshot.activeLayerId
+  const chosenImage = snapshot.screenImages.find((image) => image.id === settings.imageId)
+  const sourceKey = settings.content === 'video' ? chosenVideoId : settings.content === 'image' ? chosenImage?.id : settings.content
+  const texture = useMemo(() => {
+    if (settings.content === 'video' && chosenVideoId) {
+      const element = videoLayerEngine.getElement(chosenVideoId)
+      if (!element) return undefined
+      const next = new THREE.VideoTexture(element)
+      next.colorSpace = THREE.SRGBColorSpace
+      next.minFilter = THREE.LinearFilter
+      next.magFilter = THREE.LinearFilter
+      return next
+    }
+    if (settings.content === 'image' && chosenImage) {
+      const next = new THREE.TextureLoader().load(chosenImage.src)
+      next.colorSpace = THREE.SRGBColorSpace
+      next.minFilter = THREE.LinearFilter
+      return next
+    }
+    return undefined
+  }, [chosenImage, chosenVideoId, settings.content, sourceKey])
+  const material = useMemo<THREE.Material>(() => texture
+    ? new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide, toneMapped: false })
+    : new THREE.ShaderMaterial({ vertexShader: screenVertexShader, fragmentShader: screenFragmentShader, side: THREE.DoubleSide, transparent: true, uniforms: { uTime: { value: 0 }, uEnergy: { value: 0 }, uPulse: { value: 0 }, uMode: { value: settings.content === 'data' ? 1 : 0 } } }), [settings.content, texture])
+  const anchors = useMemo(() => Array.from({ length: Math.min(settings.count, wings.length) }, (_, index) => wingAnchor(wings[Math.floor(index * wings.length / Math.min(settings.count, wings.length))])), [settings.count, wings])
+
+  useEffect(() => () => { texture?.dispose(); material.dispose() }, [material, texture])
+  useFrame(({ clock }) => {
+    if (!mesh.current) return
+    const reactive = controller.getReactive()
+    const audio = controller.getAudioFrame()
+    if (material instanceof THREE.ShaderMaterial) {
+      material.uniforms.uTime.value = clock.elapsedTime
+      material.uniforms.uEnergy.value = settings.content === 'data'
+        ? (plant.metabolism.vitality + plant.metabolism.complexity + plant.metabolism.memoryDepth) / 3
+        : audio?.semantic.overallEnergy ?? 0
+      material.uniforms.uPulse.value = reactive.pulse
+      material.uniforms.uMode.value = settings.content === 'data' ? 1 : 0
+    }
+    anchors.forEach((anchor, index) => {
+      const pulse = 1 + (reactive.pulse * 0.22 + reactive.bloom * 0.12) * settings.reactivity
+      dummy.position.copy(anchor)
+      radialTarget.set(anchor.x * 1.8, anchor.y + Math.sin(clock.elapsedTime * 0.35 + index) * 0.025 * settings.reactivity, anchor.z * 1.8)
+      dummy.lookAt(radialTarget)
+      dummy.rotateZ(Math.sin(index * 2.3) * 0.14)
+      dummy.scale.set(0.24 * pulse, 0.145 * pulse, 1)
+      dummy.updateMatrix()
+      mesh.current?.setMatrixAt(index, dummy.matrix)
+    })
+    mesh.current.instanceMatrix.needsUpdate = true
+  })
+
+  const hasSource = settings.content === 'audio' || settings.content === 'data' || Boolean(texture)
+  if (!settings.enabled || !hasSource || !anchors.length) return null
+  return <instancedMesh ref={mesh} args={[undefined, undefined, anchors.length]} frustumCulled={false} renderOrder={6}>
+    <planeGeometry args={[1, 1]} />
+    <primitive object={material} attach="material" />
+  </instancedMesh>
+}
+
 function ElectricArcs({ wings, controller, settings }: { wings: Wing[]; controller: AudioPlantController; settings: VisualSettings }) {
   const line = useRef<THREE.LineSegments>(null)
   const material = useRef<THREE.LineBasicMaterial>(null)
@@ -331,6 +433,7 @@ export function HybridOrganism({ plant, controller, settings, displayScale, appe
       })}
       {wings.map((wing, index) => <AcousticWing key={`${index}-${plant.phenotype.revision}`} wing={wing} index={index} controller={controller} settings={settings} appearance={appearance} eggLines={eggLines} />)}
       <ParticleFlowers wings={wings} controller={controller} settings={settings} appearance={appearance} />
+      <PlantMiniScreens wings={wings} controller={controller} plant={plant} />
       <ElectricArcs wings={wings} controller={controller} settings={settings} />
       <group ref={heart} position={[0, 0.08, 0]}>
         <mesh><sphereGeometry args={[0.23, 24, 16]} /><meshPhysicalMaterial color="#362943" emissive="#9a6fbc" emissiveIntensity={0.46} roughness={0.18} transmission={0.22} thickness={1.2} clearcoat={1} /></mesh>
