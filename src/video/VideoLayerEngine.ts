@@ -25,7 +25,7 @@ class VideoLayerEngine {
   private desiredPlaying = new Set<string>()
   private listeners = new Set<() => void>()
   private syncTimer?: number
-  private snapshot: VideoEngineSnapshot = { layers: [], compositeMode: 'merged', synchronized: true, loop: true, processes: { ...defaultVideoProcesses }, screenImages: [], plantScreens: { ...defaultPlantScreens } }
+  private snapshot: VideoEngineSnapshot = { layers: [], compositeMode: 'merged', synchronized: true, loop: true, autoPreview: true, processes: { ...defaultVideoProcesses }, screenImages: [], plantScreens: { ...defaultPlantScreens } }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener) }
   getSnapshot = () => this.snapshot
@@ -41,7 +41,7 @@ class VideoLayerEngine {
     const created = accepted.map((file, index) => this.createLayer(file, this.snapshot.layers.length + index))
     this.snapshot = { ...this.snapshot, layers: [...this.snapshot.layers, ...created], activeLayerId: this.snapshot.activeLayerId ?? created[0].id, error: undefined }
     this.publish()
-    void Promise.allSettled(created.map((layer) => this.playLayer(layer.id)))
+    if (this.snapshot.autoPreview) void Promise.allSettled(created.map((layer) => this.playLayer(layer.id)))
     return created.length
   }
 
@@ -100,13 +100,14 @@ class VideoLayerEngine {
     this.runtimes.clear()
     this.desiredPlaying.clear()
     this.snapshot.screenImages.forEach((image) => URL.revokeObjectURL(image.src))
-    this.snapshot = { layers: [], compositeMode: 'merged', synchronized: true, loop: true, processes: { ...defaultVideoProcesses }, screenImages: [], plantScreens: { ...defaultPlantScreens } }
+    this.snapshot = { layers: [], compositeMode: 'merged', synchronized: true, loop: true, autoPreview: true, processes: { ...defaultVideoProcesses }, screenImages: [], plantScreens: { ...defaultPlantScreens } }
   }
 
   setCompositeMode(compositeMode: VideoCompositeMode): void { this.snapshot = { ...this.snapshot, compositeMode }; this.publish() }
   setActiveLayer(activeLayerId: string): void { if (this.runtimes.has(activeLayerId)) { this.snapshot = { ...this.snapshot, activeLayerId }; this.publish() } }
   setSynchronized(synchronized: boolean): void { this.snapshot = { ...this.snapshot, synchronized }; if (synchronized) this.alignAll(); this.publish(); this.runSyncClock() }
   setLoop(loop: boolean): void { this.runtimes.forEach((runtime) => { if (runtime.kind === 'video') runtime.element.loop = loop }); this.snapshot = { ...this.snapshot, loop }; this.publish() }
+  setAutoPreview(autoPreview: boolean): void { this.snapshot = { ...this.snapshot, autoPreview }; this.publish() }
   setProcesses(processes: Partial<VideoProcessSettings>): void { this.snapshot = { ...this.snapshot, processes: { ...this.snapshot.processes, ...processes } }; this.publish() }
   setPlantScreens(patch: Partial<PlantScreenSettings>): void {
     this.snapshot = { ...this.snapshot, plantScreens: { ...this.snapshot.plantScreens, ...patch, count: patch.count === undefined ? this.snapshot.plantScreens.count : Math.max(1, Math.min(8, Math.round(patch.count))), reactivity: patch.reactivity === undefined ? this.snapshot.plantScreens.reactivity : Math.max(0, Math.min(2, patch.reactivity)) } }
@@ -123,7 +124,20 @@ class VideoLayerEngine {
     this.publish()
   }
 
-  updateLayer(id: string, patch: Partial<Pick<VideoLayerState, 'visible' | 'opacity' | 'reactivity' | 'playbackRate' | 'blendMode'>>): void {
+  takeActiveToOutput(): void {
+    if (!this.snapshot.activeLayerId) return
+    this.snapshot = { ...this.snapshot, layers: this.snapshot.layers.map((layer) => ({ ...layer, visible: layer.id === this.snapshot.activeLayerId ? true : layer.visible, outputEnabled: layer.id === this.snapshot.activeLayerId })) }
+    this.publish()
+  }
+  routeLayer(id: string, outputEnabled: boolean): void {
+    if (!this.runtimes.has(id)) return
+    this.snapshot = { ...this.snapshot, activeLayerId: outputEnabled && this.snapshot.compositeMode === 'single' ? id : this.snapshot.activeLayerId, layers: this.snapshot.layers.map((layer) => layer.id === id ? { ...layer, outputEnabled, visible: outputEnabled ? true : layer.visible } : layer) }
+    this.publish()
+  }
+  sendVisibleToOutput(): void { this.snapshot = { ...this.snapshot, layers: this.snapshot.layers.map((layer) => ({ ...layer, outputEnabled: layer.visible })) }; this.publish() }
+  clearOutput(): void { this.snapshot = { ...this.snapshot, layers: this.snapshot.layers.map((layer) => ({ ...layer, outputEnabled: false })) }; this.publish() }
+
+  updateLayer(id: string, patch: Partial<Pick<VideoLayerState, 'visible' | 'outputEnabled' | 'opacity' | 'reactivity' | 'playbackRate' | 'blendMode'>>): void {
     const previous = this.snapshot.layers.find((layer) => layer.id === id)
     if (!previous) return
     const next = {
@@ -143,16 +157,16 @@ class VideoLayerEngine {
     if (isGifFile(file)) {
       const element = new Image()
       element.decoding = 'async'
-      element.addEventListener('load', () => this.patchLayer(id, { playing: true }))
+      element.addEventListener('load', () => this.patchLayer(id, { playing: this.desiredPlaying.has(id) }))
       element.addEventListener('error', () => this.setError(`${file.name} cannot be decoded as GIF`))
       this.runtimes.set(id, { kind: 'gif', element, url })
       element.src = url
-      return { id, name: file.name.replace(/\.[^.]+$/, ''), src: url, mediaKind: 'gif', duration: 0, playing: true, visible: true, opacity: index ? 0.58 : 0.82, reactivity: 0.55, playbackRate: 1, blendMode: index ? 'screen' : 'normal' }
+      return { id, name: file.name.replace(/\.[^.]+$/, ''), src: url, mediaKind: 'gif', duration: 0, playing: this.snapshot.autoPreview, visible: true, outputEnabled: true, opacity: index ? 0.58 : 0.82, reactivity: 0.55, playbackRate: 1, blendMode: index ? 'screen' : 'normal' }
     }
     const element = document.createElement('video')
     element.src = url
     element.preload = 'auto'
-    element.autoplay = true
+    element.autoplay = this.snapshot.autoPreview
     element.muted = true
     element.defaultMuted = true
     element.volume = 0
@@ -166,7 +180,7 @@ class VideoLayerEngine {
     element.addEventListener('error', () => this.setError(`${file.name} cannot be decoded by this browser`))
     this.runtimes.set(id, { kind: 'video', element, url })
     element.load()
-    return { id, name: file.name.replace(/\.[^.]+$/, ''), src: url, mediaKind: 'video', duration: 0, playing: false, visible: true, opacity: index ? 0.58 : 0.82, reactivity: 0.55, playbackRate: 1, blendMode: index ? 'screen' : 'normal' }
+    return { id, name: file.name.replace(/\.[^.]+$/, ''), src: url, mediaKind: 'video', duration: 0, playing: false, visible: true, outputEnabled: true, opacity: index ? 0.58 : 0.82, reactivity: 0.55, playbackRate: 1, blendMode: index ? 'screen' : 'normal' }
   }
 
   private patchLayer(id: string, patch: Partial<VideoLayerState>): void {

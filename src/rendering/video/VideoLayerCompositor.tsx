@@ -68,7 +68,7 @@ function blendConfiguration(mode: VideoLayerState['blendMode']): Partial<THREE.S
 
 export function VideoLayerCompositor({ controller }: { controller: AudioPlantController }) {
   const snapshot = useVideoLayers()
-  const visible = snapshot.layers.filter((layer) => layer.visible && (snapshot.compositeMode === 'merged' || layer.id === snapshot.activeLayerId))
+  const visible = snapshot.layers.filter((layer) => layer.visible && layer.outputEnabled && (snapshot.compositeMode === 'merged' || layer.id === snapshot.activeLayerId))
   return <group name="video-layer-compositor">
     {visible.map((layer, index) => <VideoSurface key={layer.id} layer={layer} processes={snapshot.processes} index={index} controller={controller} />)}
   </group>
@@ -77,6 +77,7 @@ export function VideoLayerCompositor({ controller }: { controller: AudioPlantCon
 function VideoSurface({ layer, processes, index, controller }: { layer: VideoLayerState; processes: VideoProcessSettings; index: number; controller: AudioPlantController }) {
   const mesh = useRef<THREE.Mesh>(null)
   const cameraDirection = useMemo(() => new THREE.Vector3(), [])
+  const plantOrigin = useMemo(() => new THREE.Vector3(), [])
   const media = videoLayerEngine.getMediaElement(layer.id)
   const texture = useMemo(() => {
     if (!media) return undefined
@@ -123,7 +124,7 @@ function VideoSurface({ layer, processes, index, controller }: { layer: VideoLay
     material.uniforms.uPulse.value = reactive.pulse
     if (layer.mediaKind === 'gif' && layer.playing && texture) texture.needsUpdate = true
     const expansion = 1 + reactive.displacement * layer.reactivity * 0.025
-    const distance = 12 - index * 0.002
+    const distance = camera.position.distanceTo(plantOrigin) + 2.35 - index * 0.002
     camera.getWorldDirection(cameraDirection)
     mesh.current.position.copy(camera.position).addScaledVector(cameraDirection, distance)
     mesh.current.quaternion.copy(camera.quaternion)

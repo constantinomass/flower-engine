@@ -39,6 +39,10 @@ Synchronized mode aligns playing layers to the first playing layer using duratio
 
 The LAB layer stack follows image-editor ordering: the visually highest layer appears at the top of the list, arrow controls change stacking order, and an eye control changes visibility without stopping or deleting media. Supported GPU blend modes are Normal, Multiply, Screen, Linear Dodge/Add, Subtract, Darken, Lighten, and Exclusion.
 
+Output routing is explicit. Every layer owns an `outputEnabled` send independent of source selection and transport. `TAKE ACTIVE → MAIN`, `SEND VISIBLE → MAIN`, and `CLEAR MAIN OUT` provide fast switching; the per-layer `SEND/OUT` button provides individual routing. The embedded Main preview and external producer window consume the same final canvas, so a routed layer reaches both without duplicate decoding or rendering.
+
+`AUTO PREVIEW` controls only whether newly imported media starts automatically. Manual Play always waits for the first decoded frame and starts the native element even when auto-preview is disabled.
+
 Each layer row hosts its existing native video/image element, so its media box runs at source cadence without creating a second decoder. The selected-source and admin Program monitors mirror at 24 and 20 FPS respectively; the external producer output remains a 60 FPS capture of the final Three canvas. Video surfaces are camera-following background planes, so orbiting or zooming the plant cannot leave Program playback outside the camera view.
 
 ## Audio reactivity

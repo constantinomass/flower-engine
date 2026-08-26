@@ -10,6 +10,7 @@ export interface VideoLayerState {
   duration: number
   playing: boolean
   visible: boolean
+  outputEnabled: boolean
   opacity: number
   reactivity: number
   playbackRate: number
@@ -45,6 +46,7 @@ export interface VideoEngineSnapshot {
   activeLayerId?: string
   synchronized: boolean
   loop: boolean
+  autoPreview: boolean
   processes: VideoProcessSettings
   screenImages: ScreenImageState[]
   plantScreens: PlantScreenSettings
