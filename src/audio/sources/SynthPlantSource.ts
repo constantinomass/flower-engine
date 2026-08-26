@@ -305,6 +305,20 @@ export class SynthPlantSource implements AudioSource {
     this.publish()
   }
 
+  alignToTempo(value: number, delayMs: number) {
+    this.externalClock = false
+    this.snapshot = { ...this.snapshot, clockSource: 'internal' }
+    this.setBpm(value)
+    if (!this.context || !this.snapshot.running || this.snapshot.paused) return
+    this.clearScheduler()
+    this.stopActiveSources()
+    this.schedulerStep = 0
+    this.nextStepTime = this.context.currentTime + Math.max(0.02, delayMs / 1000)
+    this.snapshot = { ...this.snapshot, currentStep: -1 }
+    this.runScheduler()
+    this.publish()
+  }
+
   setSequenceLength(value: number) {
     const sequenceLength = Math.round(Math.max(1, Math.min(STEP_COUNT, value)))
     this.schedulerStep %= sequenceLength

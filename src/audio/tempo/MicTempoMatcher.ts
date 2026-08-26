@@ -3,6 +3,8 @@ export interface MicTempoSnapshot {
   bpm: number
   confidence: number
   pulseCount: number
+  lastPulseAt: number
+  beatPeriodMs: number
   message: string
 }
 
@@ -17,7 +19,7 @@ class MicTempoMatcher {
   private lastOnsetAt = 0
   private intervals: number[] = []
   private listeners = new Set<() => void>()
-  private snapshot: MicTempoSnapshot = { status: 'idle', bpm: 0, confidence: 0, pulseCount: 0, message: 'MIC TEMPO IDLE' }
+  private snapshot: MicTempoSnapshot = { status: 'idle', bpm: 0, confidence: 0, pulseCount: 0, lastPulseAt: 0, beatPeriodMs: 0, message: 'MIC TEMPO IDLE' }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener) }
   getSnapshot = () => this.snapshot
@@ -25,7 +27,7 @@ class MicTempoMatcher {
   async start() {
     if (!navigator.mediaDevices?.getUserMedia) { this.update({ ...this.snapshot, status: 'unsupported', message: 'MICROPHONE UNAVAILABLE' }); return }
     await this.stop()
-    this.update({ ...this.snapshot, status: 'requesting', bpm: 0, confidence: 0, pulseCount: 0, message: 'REQUESTING BUILT-IN MIC' })
+    this.update({ ...this.snapshot, status: 'requesting', bpm: 0, confidence: 0, pulseCount: 0, lastPulseAt: 0, beatPeriodMs: 0, message: 'REQUESTING BUILT-IN MIC' })
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
       this.context = new AudioContext({ latencyHint: 'interactive' })
@@ -38,9 +40,9 @@ class MicTempoMatcher {
       this.floor = 0.008
       this.lastOnsetAt = 0
       this.intervals = []
-      this.update({ status: 'listening', bpm: 0, confidence: 0, pulseCount: 0, message: 'LISTENING FOR PULSES' })
+      this.update({ status: 'listening', bpm: 0, confidence: 0, pulseCount: 0, lastPulseAt: 0, beatPeriodMs: 0, message: 'LISTENING FOR PULSES' })
       this.tick()
-    } catch { await this.stop(); this.update({ status: 'error', bpm: 0, confidence: 0, pulseCount: 0, message: 'MIC PERMISSION DENIED' }) }
+    } catch { await this.stop(); this.update({ status: 'error', bpm: 0, confidence: 0, pulseCount: 0, lastPulseAt: 0, beatPeriodMs: 0, message: 'MIC PERMISSION DENIED' }) }
   }
 
   async stop() {
@@ -65,6 +67,11 @@ class MicTempoMatcher {
     this.floor += (rms - this.floor) * (rms < this.floor ? 0.08 : 0.006)
     const now = performance.now()
     const onset = rms > Math.max(0.018, this.floor * 1.7) && now - this.lastOnsetAt > 250
+    if (!onset && this.lastOnsetAt && now - this.lastOnsetAt > 2400 && this.snapshot.status === 'locked') {
+      this.lastOnsetAt = 0
+      this.intervals = []
+      this.update({ ...this.snapshot, status: 'listening', confidence: 0, message: 'TEMPO LOST · SCANNING' })
+    }
     if (onset) {
       if (this.lastOnsetAt) {
         const interval = now - this.lastOnsetAt
@@ -82,7 +89,7 @@ class MicTempoMatcher {
       const deviation = tempos.length && bpm ? tempos.reduce((sum, tempo) => sum + Math.abs(tempo - bpm), 0) / tempos.length : 100
       const confidence = Math.min(1, tempos.length / 8) * Math.max(0, 1 - deviation / 28)
       const status = confidence >= 0.38 ? 'locked' as const : 'listening' as const
-      this.update({ status, bpm, confidence, pulseCount: this.snapshot.pulseCount + 1, message: status === 'locked' ? 'MIC BPM LOCKED' : 'ANALYSING PULSE TRAIN' })
+      this.update({ status, bpm, confidence, pulseCount: this.snapshot.pulseCount + 1, lastPulseAt: now, beatPeriodMs: bpm ? 60000 / bpm : 0, message: status === 'locked' ? 'MIC BPM LOCKED' : 'ANALYSING PULSE TRAIN' })
     }
     this.timer = window.setTimeout(this.tick, 1000 / 30)
   }

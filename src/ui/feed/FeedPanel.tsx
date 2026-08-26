@@ -11,10 +11,10 @@ import { abletonSyncRouter } from '../../integrations/ableton/AbletonSyncRouter'
 import { PlantSynthOutputVisualizer } from './PlantSynthOutputVisualizer'
 import { DroneChannelRack } from './DroneChannelRack'
 import { micTempoMatcher } from '../../audio/tempo/MicTempoMatcher'
-import { useMicTempo } from '../../audio/tempo/useMicTempo'
 import { plantSynthEngineSource } from '../../audio/sources/PlantSynthEngineSource'
 import { usePlantSynthEngine } from '../../audio/sources/usePlantSynthEngine'
 import { isVideoFile, videoLayerEngine } from '../../video/VideoLayerEngine'
+import { RadarTempoMonitor } from './RadarTempoMonitor'
 
 const VOICE_COUNT = 6
 const BANK_SIZE = 16
@@ -78,14 +78,9 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
   const pendingDroneSlot = useRef(0)
   const synth = useSynthPlant()
   const drone = useDroneSource()
-  const micTempo = useMicTempo()
   const [mediaDrag, setMediaDrag] = useState<'synth' | 'drone'>()
   const [view, setView] = useState<'menu' | 'synth' | 'drone'>(() => sourceLabel?.includes('Step sampler') || sourceLabel?.startsWith('Plant Synth Engine') ? 'synth' : sourceLabel?.includes('Drone bank') ? 'drone' : 'menu')
-  useEffect(() => {
-    if (micTempo.status === 'locked' && micTempo.bpm >= 40 && micTempo.bpm <= 240 && synthPlantSource.getSnapshot().bpm !== micTempo.bpm) synthPlantSource.setBpm(micTempo.bpm)
-  }, [micTempo.bpm, micTempo.status])
   useEffect(() => () => { void micTempoMatcher.stop() }, [])
-  useEffect(() => { if (view !== 'synth' && (micTempo.status === 'listening' || micTempo.status === 'locked' || micTempo.status === 'requesting')) void micTempoMatcher.stop() }, [view])
   const ensureAudibleSynthClock = () => {
     // Loading and local PLAY must remain audible when a previously armed Live
     // clock is no longer transmitting. A running Live transport stays master.
@@ -207,6 +202,7 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
           <nav className="feed-subnav"><button onClick={() => setView('menu')}>← BACK TO FEED</button><button onClick={onClose}>EXIT ×</button></nav>
           <PlantSynthTabs mode="synth" onChange={setView} />
           <PlantSynthMasterTransport activeSource={sourceLabel} />
+          <RadarTempoMonitor />
           <div className="synthplant-head"><span><i className={synth.running && !synth.paused ? 'live' : ''} />SIX-VOICE STEP SAMPLER</span><b>{synth.tracks.length}/6 SAMPLES</b></div>
           <div className="synthplant-transport">
             <button className={synth.running && !synth.paused ? 'active' : ''} onClick={() => void startSynth()}>▶ START</button>
@@ -216,11 +212,6 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
             <div className={`transport-clock${synth.running && !synth.paused ? ' live' : ''}`} title={synth.clockSource === 'ableton-midi' ? 'Sixteenth notes follow incoming Ableton MIDI Clock' : 'Sample onsets are scheduled against AudioContext.currentTime'}><i /><span>{synth.clockSource === 'ableton-midi' ? 'ABLETON CLOCK' : 'AUDIO CLOCK'}</span><b>{Math.round(synth.bpm * (synth.clockSource === 'internal' ? synth.speed : 1))} BPM</b></div>
             <div className="transport-position"><span>STEP</span><b>{synth.currentStep < 0 ? '--' : String(synth.currentStep + 1).padStart(2, '0')}</b></div>
           </div>
-          <section className="plant-synth-tempo">
-            <label><span>BPM CLOCK</span><input type="range" min="40" max="240" step="1" value={synth.bpm} onChange={(event) => synthPlantSource.setBpm(Number(event.target.value))} /><input type="number" min="40" max="240" value={synth.bpm} onChange={(event) => synthPlantSource.setBpm(Number(event.target.value))} /></label>
-            <button className={micTempo.status === 'listening' || micTempo.status === 'locked' ? 'active' : ''} onClick={() => void (micTempo.status === 'listening' || micTempo.status === 'locked' || micTempo.status === 'requesting' ? micTempoMatcher.stop() : micTempoMatcher.start())}>{micTempo.status === 'requesting' ? 'REQUESTING MIC…' : micTempo.status === 'listening' ? 'STOP MIC MATCH' : micTempo.status === 'locked' ? `MIC LOCK · ${micTempo.bpm} BPM` : 'MATCH BPM FROM BUILT-IN MIC'}</button>
-            <small>{micTempo.message}{micTempo.confidence ? ` · ${Math.round(micTempo.confidence * 100)}% CONFIDENCE` : ''}</small>
-          </section>
           <div className="synthplant-params">
             {([['master', 'MASTER', 0, 1.25], ['speed', 'CLOCK MULTIPLIER', 0.5, 2], ['density', 'DENSITY', 0, 1], ['mutation', 'MUTATION', 0, 1], ['noise', 'NOISE GROWTH', 0, 1]] as const).map(([key, label, min, max]) => <label key={key}><span>{label}</span><input type="range" min={min} max={max} step="0.01" value={synth[key]} onChange={(event) => synthPlantSource.setParameter(key, Number(event.target.value))} /><em>{key === 'speed' ? `${synth[key].toFixed(2)}×` : synth[key].toFixed(2)}</em></label>)}
           </div>
@@ -266,6 +257,7 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
           <nav className="feed-subnav"><button onClick={() => setView('menu')}>← BACK TO FEED</button><button onClick={onClose}>EXIT ×</button></nav>
           <PlantSynthTabs mode="drone" onChange={setView} />
           <PlantSynthMasterTransport activeSource={sourceLabel} />
+          <RadarTempoMonitor />
           <header className="drone-head"><span><i className={drone.running ? 'live' : ''} />MULTI-DRONE PROCESSOR</span><b>{drone.channels.length}/10 CHANNELS</b></header>
           <PlantSynthOutputVisualizer active={drone.running} />
           <div className="drone-transport">
