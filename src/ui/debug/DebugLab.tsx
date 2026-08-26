@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { neutralAesthetic } from '../../perception/aestheticModel'
 import { controller } from '../../app/AudioPlantController'
 import type { AppSnapshot } from '../../app/AudioPlantController'
@@ -7,7 +7,7 @@ import { SpectrumAnalyser } from './SpectrumAnalyser'
 export function DebugLab({ state }: { state: AppSnapshot }) {
   const [minimized, setMinimized] = useState(false)
   const [expanded, setExpanded] = useState(false)
-  const [genie, setGenie] = useState<'minimizing' | 'expanding' | undefined>()
+  const [genie, setGenie] = useState<'minimizing' | 'expanding' | undefined>('expanding')
   const [bounds, setBounds] = useState(() => {
     const mobile = window.innerWidth < 700
     const width = Math.min(680, Math.max(260, window.innerWidth - (mobile ? 94 : 220)))
@@ -15,6 +15,8 @@ export function DebugLab({ state }: { state: AppSnapshot }) {
   })
   const restoreBounds = useRef(bounds)
   const frame = state.lastFrame
+  useEffect(() => { const timer = window.setTimeout(() => setGenie(undefined), 430); return () => window.clearTimeout(timer) }, [])
+  const closeLab = () => { setGenie('minimizing'); window.setTimeout(() => controller.setDebug(false), 360) }
   const simulate = (days: number, chaotic = false) => {
     const profile = neutralAesthetic()
     if (chaotic) { profile.stableChaotic = 0.9; profile.smoothAbrasive = 0.8; profile.predictableSurprising = 0.86; profile.tonalNoisy = 0.75 }
@@ -78,7 +80,7 @@ export function DebugLab({ state }: { state: AppSnapshot }) {
         <div className="lab-window-actions">
           <button onClick={toggleMinimized} aria-label={minimized ? 'Restore Growth Lab' : 'Minimize Growth Lab'}>{minimized ? '□' : '—'}</button>
           <button onClick={toggleExpanded} aria-label={expanded ? 'Reduce Growth Lab' : 'Expand Growth Lab'}>{expanded ? '↙' : '↗'}</button>
-          <button onClick={() => controller.setDebug(false)} aria-label="Close Growth Lab">×</button>
+          <button onClick={closeLab} aria-label="Close Growth Lab">×</button>
         </div>
       </header>
       {!minimized && <>

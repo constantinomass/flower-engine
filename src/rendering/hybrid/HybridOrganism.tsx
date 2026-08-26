@@ -9,6 +9,7 @@ import { touchDesignerLink } from '../../integrations/touchdesigner/TouchDesigne
 import { abletonMidiLink } from '../../integrations/ableton/AbletonMidiLink'
 import { abletonCvLink } from '../../integrations/ableton/AbletonCvLink'
 import { defaultLabAppearance, type LabAppearanceSettings } from '../../types/lab'
+import { RareElementFoundation } from './RareElementFoundation'
 
 interface Wing {
   angle: number
@@ -339,12 +340,7 @@ export function HybridOrganism({ plant, controller, settings, displayScale, appe
       <group ref={cage} position={[0, 0.08, 0]}>
         <mesh scale={[(0.72 + maturity * 0.2) * appearance.cageScale, (1.12 + maturity * 0.25) * appearance.cageScale, (0.72 + maturity * 0.2) * appearance.cageScale]}><icosahedronGeometry args={[1, 2]} /><meshBasicMaterial color="#7f9b88" wireframe transparent opacity={appearance.cageOpacity} depthWrite={false} /></mesh>
       </group>
-      {Array.from({ length: Math.round(appearance.rootCount) }, (_, index) => {
-        const angle = index * 2.399963
-        const reach = (0.36 + index * 0.018) * appearance.rootSpread
-        const rootCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, -0.83, 0), new THREE.Vector3(Math.cos(angle) * 0.15 * appearance.rootSpread, -1.05, Math.sin(angle) * 0.15 * appearance.rootSpread), new THREE.Vector3(Math.cos(angle) * reach, -1.35 - (index % 3) * 0.1, Math.sin(angle) * reach)])
-        return <mesh key={index}><tubeGeometry args={[rootCurve, 18, (0.011 + index * 0.0007) * appearance.rootThickness, 6, false]} /><meshStandardMaterial color={index % 2 ? '#665574' : '#526b5c'} emissive="#26342c" emissiveIntensity={0.16} roughness={0.42} /></mesh>
-      })}
+      <RareElementFoundation controller={controller} appearance={appearance} maturity={maturity} />
     </group>
   )
 }

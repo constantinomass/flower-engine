@@ -42,9 +42,10 @@ interface LabPanelProps {
   onApplyToHybrid: () => void
   onLoadHybrid: () => void
   onClose: () => void
+  onMinimize: () => void
 }
 
-export function LabPanel({ appearance, visual, environment, onAppearance, onVisual, onEnvironment, onConfiguration, canUndo, canRedo, onUndo, onRedo, onApplyToHybrid, onLoadHybrid, onClose }: LabPanelProps) {
+export function LabPanel({ appearance, visual, environment, onAppearance, onVisual, onEnvironment, onConfiguration, canUndo, canRedo, onUndo, onRedo, onApplyToHybrid, onLoadHybrid, onClose, onMinimize }: LabPanelProps) {
   const [savedPresets, setSavedPresets] = useState<SavedPhenotypePreset[]>(readSavedPresets)
   const [presetName, setPresetName] = useState('')
   useEffect(() => { localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify(savedPresets)) }, [savedPresets])
@@ -73,7 +74,7 @@ export function LabPanel({ appearance, visual, environment, onAppearance, onVisu
     ['cageOpacity', 'Aura visibility', 0, 0.3, 0.005],
   ]
   const rootControls: Array<[keyof LabAppearanceSettings, string, number, number, number]> = [
-    ['rootCount', 'Root count', 3, 18, 1], ['rootSpread', 'Root spread', 0.4, 2, 0.01], ['rootThickness', 'Root thickness', 0.4, 2.2, 0.01],
+    ['rootCount', 'Crystal count', 3, 18, 1], ['rootSpread', 'Foundation spread', 0.4, 2, 0.01], ['rootThickness', 'Crystal scale', 0.4, 2.2, 0.01],
   ]
   const applyCasualPhenotype = () => onConfiguration({ visual, environment, appearance: { ...appearance,
     wingCount: 0.55 + Math.random() * 1.2, tierDensity: 0.55 + Math.random() * 1.2,
@@ -99,6 +100,7 @@ export function LabPanel({ appearance, visual, environment, onAppearance, onVisu
   }
   return <aside className="panel lab-panel">
     <button className="panel-close" onClick={onClose} aria-label="Close">×</button>
+    <button className="panel-minimize" onClick={onMinimize} aria-label="Minimize">—</button>
     <p className="eyebrow">ISOLATED EXPERIMENT WORKSPACE</p>
     <h2>Lab room</h2>
     <div className="lab-history-toolbar"><button onClick={onUndo} disabled={!canUndo} aria-label="Previous LAB settings">←</button><button onClick={onRedo} disabled={!canRedo} aria-label="Next LAB settings">→</button><button onClick={onLoadHybrid}>LOAD HYBRID</button><button className="apply-hybrid" onClick={onApplyToHybrid}>APPLY LAB → HYBRID</button></div>
@@ -108,7 +110,7 @@ export function LabPanel({ appearance, visual, environment, onAppearance, onVisu
     <section className="lab-section"><p className="eyebrow">FORM · ARCHITECTURE</p>{formControls.map(([key, label, min, max, step]) => <label key={key}><span>{label}</span><input type="range" min={min} max={max} step={step} value={appearance[key]} onChange={(event) => onAppearance({ ...appearance, [key]: Number(event.target.value) })} /><em>{appearance[key].toFixed(2)}</em></label>)}</section>
     <section className="lab-section"><p className="eyebrow">COLOUR · STRUCTURE</p>{appearanceControls.map(([key, label, min, max, step]) => <label key={key}><span>{label}</span><input type="range" min={min} max={max} step={step} value={appearance[key]} onChange={(event) => onAppearance({ ...appearance, [key]: Number(event.target.value) })} /><em>{key === 'lineDensity' ? appearance[key] : appearance[key].toFixed(2)}</em></label>)}</section>
     <section className="lab-section"><p className="eyebrow">MATERIAL · AURA</p>{materialControls.map(([key, label, min, max, step]) => <label key={key}><span>{label}</span><input type="range" min={min} max={max} step={step} value={appearance[key]} onChange={(event) => onAppearance({ ...appearance, [key]: Number(event.target.value) })} /><em>{appearance[key].toFixed(2)}</em></label>)}</section>
-    <section className="lab-section"><p className="eyebrow">ROOT BIOLOGY</p>{rootControls.map(([key, label, min, max, step]) => <label key={key}><span>{label}</span><input type="range" min={min} max={max} step={step} value={appearance[key]} onChange={(event) => onAppearance({ ...appearance, [key]: Number(event.target.value) })} /><em>{key === 'rootCount' ? Math.round(appearance[key]) : appearance[key].toFixed(2)}</em></label>)}</section>
+    <section className="lab-section"><p className="eyebrow">RARE-ELEMENT FOUNDATION</p>{rootControls.map(([key, label, min, max, step]) => <label key={key}><span>{label}</span><input type="range" min={min} max={max} step={step} value={appearance[key]} onChange={(event) => onAppearance({ ...appearance, [key]: Number(event.target.value) })} /><em>{key === 'rootCount' ? Math.round(appearance[key]) : appearance[key].toFixed(2)}</em></label>)}</section>
     <section className="lab-section"><p className="eyebrow">AUDIO · MOTION</p>{visualControls.map(([key, label, min, max]) => <label key={key}><span>{label}</span><input type="range" min={min} max={max} step="0.05" value={visual[key]} onChange={(event) => onVisual({ ...visual, [key]: Number(event.target.value) })} /><em>{visual[key].toFixed(2)}</em></label>)}</section>
     <section className="lab-section"><p className="eyebrow">LAB LIGHTING</p><div className="lighting-presets">{(['balanced', 'dramatic', 'nocturne'] as const).map((preset) => <button key={preset} className={environment.lighting.preset === preset ? 'active' : ''} onClick={() => setLightingPreset(preset)}>{preset.toUpperCase()}</button>)}</div>{(['key', 'fill', 'rim'] as const).map((light) => <label key={light}><span>{light.toUpperCase()}</span><input type="range" min="0" max="7" step="0.05" value={environment.lighting[light]} onChange={(event) => setLight(light, Number(event.target.value))} /><em>{environment.lighting[light].toFixed(2)}</em></label>)}</section>
     <button className="lab-reset" onClick={() => onConfiguration({ appearance: defaultLabAppearance, visual: defaultVisualSettings, environment: defaultEnvironmentSettings })}>RESET LAB EXPERIMENT</button>

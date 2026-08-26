@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { controller } from './app/AudioPlantController'
 import { useAudioPlant } from './app/useAudioPlant'
 import { FeedPanel } from './ui/feed/FeedPanel'
@@ -29,6 +29,9 @@ export default function App() {
   useFloatingPanels()
   const state = useAudioPlant()
   const [panel, setPanel] = useState<Panel>()
+  const [panelMinimized, setPanelMinimized] = useState(false)
+  const [panelMotion, setPanelMotion] = useState<'opening' | 'closing' | 'minimizing' | 'expanding'>()
+  const panelTimer = useRef<number | undefined>(undefined)
   const [view, setView] = useState<ViewMode>('hybrid')
   const [plantScale, setPlantScale] = useState(1)
   const [autoRotate, setAutoRotate] = useState(true)
@@ -43,22 +46,42 @@ export default function App() {
   const activeAppearance = view === 'lab' ? lab.configuration.appearance : appearance
   const activeVisual = view === 'lab' ? lab.configuration.visual : visualSettings
   const activeEnvironment = view === 'lab' ? lab.configuration.environment : environmentSettings
+  const clearPanelTimer = () => { if (panelTimer.current) window.clearTimeout(panelTimer.current) }
+  const closePanel = () => {
+    if (!panel) return
+    clearPanelTimer(); setPanelMotion('closing')
+    panelTimer.current = window.setTimeout(() => { setPanel(undefined); setPanelMinimized(false); setPanelMotion(undefined) }, 360)
+  }
+  const minimizePanel = () => {
+    clearPanelTimer(); setPanelMotion('minimizing')
+    panelTimer.current = window.setTimeout(() => { setPanelMinimized(true); setPanelMotion(undefined) }, 360)
+  }
+  const restorePanel = () => {
+    clearPanelTimer(); setPanelMinimized(false); setPanelMotion('expanding')
+    panelTimer.current = window.setTimeout(() => setPanelMotion(undefined), 430)
+  }
+  const openPanel = (next: Exclude<Panel, undefined>) => {
+    if (panel === next) { if (panelMinimized) restorePanel(); else closePanel(); return }
+    clearPanelTimer(); setPanel(next); setPanelMinimized(false); setPanelMotion('opening')
+    panelTimer.current = window.setTimeout(() => setPanelMotion(undefined), 430)
+  }
   const applyLabToHybrid = () => {
     setAppearance({ ...lab.configuration.appearance })
     setVisualSettings({ ...lab.configuration.visual })
     setEnvironmentSettings({ ...lab.configuration.environment, lighting: { ...lab.configuration.environment.lighting } })
   }
   return (
-    <main className={`app${state.feeding ? ' feeding' : ''}${view === 'lab' ? ' lab-room' : ''}${activeEnvironment.scenario !== 'cyclorama' ? ' dark-environment' : ''}`}>
+    <main className={`app set-${activeEnvironment.scenario}${state.feeding ? ' feeding' : ''}${view === 'lab' ? ' lab-room' : ''}${activeEnvironment.scenario !== 'luxury' ? ' dark-environment' : ''}`}>
       <div className="grain" />
+      {activeEnvironment.scenario !== 'black' && <div className="set-mode-overlay" aria-hidden="true"><span>{activeEnvironment.scenario === 'hacker' ? '01010011 · ROOT://GENOME · SIGNAL TRACE · 01100001' : activeEnvironment.scenario === 'alien' ? 'ÆTHER NAVIS · SIGNAL RELIC · NONHUMAN BIOSYSTEM' : 'AUREUM / FLUID STONE / PRIVATE SPECIMEN'}</span><i /><b>{activeEnvironment.scenario.toUpperCase()}</b></div>}
       <header className="topbar">
         <a className="wordmark" href="#" onClick={(event) => event.preventDefault()}><i />AUDIO PLANT<sup>α</sup></a>
         <div className="view-tabs" role="tablist" aria-label="Organism renderer">
-          <button role="tab" aria-selected={view === 'hybrid'} className={view === 'hybrid' ? 'active' : ''} onClick={() => { setView('hybrid'); setPanel((current) => current === 'lab' ? undefined : current) }}>HYBRID</button>
-          <button role="tab" aria-selected={view === 'lab'} className={view === 'lab' ? 'active' : ''} onClick={() => { setView('lab'); setPanel('lab'); controller.setDebug(false) }}>LAB ROOM</button>
+          <button role="tab" aria-selected={view === 'hybrid'} className={view === 'hybrid' ? 'active' : ''} onClick={() => { setView('hybrid'); if (panel === 'lab') closePanel() }}>HYBRID</button>
+          <button role="tab" aria-selected={view === 'lab'} className={view === 'lab' ? 'active' : ''} onClick={() => { setView('lab'); openPanel('lab'); controller.setDebug(false) }}>LAB ROOM</button>
         </div>
         <p>{state.behaviourState.toUpperCase()}<span className={state.feeding ? 'status live' : 'status'} /></p>
-        <button className="lab-button" onClick={() => { setPanel(undefined); controller.setDebug(!state.debug) }}>GROWTH</button>
+        <button className="lab-button" onClick={() => { closePanel(); controller.setDebug(!state.debug) }}>GROWTH</button>
       </header>
 
       <section className="habitat">
@@ -70,7 +93,7 @@ export default function App() {
         <div className="specimen-label left-label"><span>AGE</span><strong>{formatHours(plant.audioSeconds)}</strong></div>
         <div className="specimen-label right-label"><span>FORM</span><strong>{plant.phenotype.nodes.length} ORGANS</strong></div>
         {!state.feeding && plant.audioSeconds < 1 && <div className="birth-copy"><p>AWAITING THE FIRST SOUND</p><span>Music will germinate this organism.</span></div>}
-        {state.error && <button className="error-toast" onClick={() => setPanel('feed')}>{state.error}</button>}
+        {state.error && <button className="error-toast" onClick={() => openPanel('feed')}>{state.error}</button>}
         <div className="plant-zoom" aria-label="Plant zoom controls">
           <span>PLANT {Math.round(plantScale * 100)}%</span>
           <button className={autoRotate ? 'rotate-toggle active' : 'rotate-toggle'} onClick={() => setAutoRotate((value) => !value)} aria-label="Toggle automatic plant rotation">↻</button>
@@ -92,22 +115,25 @@ export default function App() {
       <nav className="dock" aria-label="Primary">
         <ReactiveWave active={state.feeding} />
         <div className="dock-divider" />
-        <button className={panel === 'feed' ? 'active' : ''} onClick={() => { controller.setDebug(false); setPanel(panel === 'feed' ? undefined : 'feed') }}><FeedIcon /><span>Feed</span></button>
-        <button className={panel === 'memory' ? 'active' : ''} onClick={() => { controller.setDebug(false); setPanel(panel === 'memory' ? undefined : 'memory') }}><MemoryIcon /><span>Memory</span></button>
-        <button className={panel === 'biology' ? 'active' : ''} onClick={() => { controller.setDebug(false); setPanel(panel === 'biology' ? undefined : 'biology') }}><BiologyIcon /><span>Biology</span></button>
-        <button className={panel === 'motion' ? 'active' : ''} onClick={() => { controller.setDebug(false); setPanel(panel === 'motion' ? undefined : 'motion') }}><MotionIcon /><span>Motion</span></button>
-        <button className={panel === 'set' ? 'active' : ''} onClick={() => { controller.setDebug(false); setPanel(panel === 'set' ? undefined : 'set') }}><SetIcon /><span>Set</span></button>
-        <button className={panel === 'ableton' ? 'active' : ''} onClick={() => { controller.setDebug(false); setPanel(panel === 'ableton' ? undefined : 'ableton') }}><AbletonIcon /><span>Ableton</span></button>
+        <button className={panel === 'feed' ? 'active' : ''} onClick={() => { controller.setDebug(false); openPanel('feed') }}><FeedIcon /><span>Feed</span></button>
+        <button className={panel === 'memory' ? 'active' : ''} onClick={() => { controller.setDebug(false); openPanel('memory') }}><MemoryIcon /><span>Memory</span></button>
+        <button className={panel === 'biology' ? 'active' : ''} onClick={() => { controller.setDebug(false); openPanel('biology') }}><BiologyIcon /><span>Biology</span></button>
+        <button className={panel === 'motion' ? 'active' : ''} onClick={() => { controller.setDebug(false); openPanel('motion') }}><MotionIcon /><span>Motion</span></button>
+        <button className={panel === 'set' ? 'active' : ''} onClick={() => { controller.setDebug(false); openPanel('set') }}><SetIcon /><span>Set</span></button>
+        <button className={panel === 'ableton' ? 'active' : ''} onClick={() => { controller.setDebug(false); openPanel('ableton') }}><AbletonIcon /><span>Ableton</span></button>
         <button disabled title="Genealogy inspection is part of the next morphology milestone"><GenealogyIcon /><span>Genealogy</span></button>
       </nav>
 
-      {panel === 'feed' && <FeedPanel active={state.feeding} sourceLabel={state.sourceLabel} onClose={() => setPanel(undefined)} />}
-      {panel === 'biology' && <BiologyPanel plant={plant} visualSettings={activeVisual} plantScale={plantScale} onVisualSettings={view === 'lab' ? lab.setVisual : setVisualSettings} onPlantScale={setPlantScale} onClose={() => setPanel(undefined)} />}
-      {panel === 'memory' && <MemoryPanel plant={plant} onClose={() => setPanel(undefined)} />}
-      {panel === 'motion' && <Suspense fallback={<aside className="panel"><p className="eyebrow">LOADING LOCAL VISION</p></aside>}><MotionPanel onClose={() => setPanel(undefined)} /></Suspense>}
-      {panel === 'set' && <SetPanel settings={activeEnvironment} onSettings={view === 'lab' ? lab.setEnvironment : setEnvironmentSettings} onClose={() => setPanel(undefined)} />}
-      {panel === 'ableton' && <AbletonPanel onClose={() => setPanel(undefined)} />}
-      {panel === 'lab' && <LabPanel appearance={lab.configuration.appearance} visual={lab.configuration.visual} environment={lab.configuration.environment} onAppearance={lab.setAppearance} onVisual={lab.setVisual} onEnvironment={lab.setEnvironment} onConfiguration={lab.commit} canUndo={lab.canUndo} canRedo={lab.canRedo} onUndo={lab.undo} onRedo={lab.redo} onApplyToHybrid={applyLabToHybrid} onLoadHybrid={() => lab.commit({ appearance, visual: visualSettings, environment: environmentSettings })} onClose={() => setPanel(undefined)} />}
+      {panel && <div className={`panel-stage${panelMinimized ? ' minimized' : ''}${panelMotion ? ` genie-${panelMotion}` : ''}`}>
+        {panel === 'feed' && <FeedPanel active={state.feeding} sourceLabel={state.sourceLabel} onClose={closePanel} onMinimize={minimizePanel} />}
+        {panel === 'biology' && <BiologyPanel plant={plant} visualSettings={activeVisual} plantScale={plantScale} onVisualSettings={view === 'lab' ? lab.setVisual : setVisualSettings} onPlantScale={setPlantScale} onClose={closePanel} onMinimize={minimizePanel} />}
+        {panel === 'memory' && <MemoryPanel plant={plant} onClose={closePanel} onMinimize={minimizePanel} />}
+        {panel === 'motion' && <Suspense fallback={<aside className="panel"><p className="eyebrow">LOADING LOCAL VISION</p></aside>}><MotionPanel onClose={closePanel} onMinimize={minimizePanel} /></Suspense>}
+        {panel === 'set' && <SetPanel settings={activeEnvironment} onSettings={view === 'lab' ? lab.setEnvironment : setEnvironmentSettings} onClose={closePanel} onMinimize={minimizePanel} />}
+        {panel === 'ableton' && <AbletonPanel onClose={closePanel} onMinimize={minimizePanel} />}
+        {panel === 'lab' && <LabPanel appearance={lab.configuration.appearance} visual={lab.configuration.visual} environment={lab.configuration.environment} onAppearance={lab.setAppearance} onVisual={lab.setVisual} onEnvironment={lab.setEnvironment} onConfiguration={lab.commit} canUndo={lab.canUndo} canRedo={lab.canRedo} onUndo={lab.undo} onRedo={lab.redo} onApplyToHybrid={applyLabToHybrid} onLoadHybrid={() => lab.commit({ appearance, visual: visualSettings, environment: environmentSettings })} onClose={closePanel} onMinimize={minimizePanel} />}
+      </div>}
+      {panel && panelMinimized && <button className="panel-restore" onClick={restorePanel}><i />{panel.toUpperCase()} <span>RESTORE</span></button>}
       {state.debug && <DebugLab state={state} />}
     </main>
   )

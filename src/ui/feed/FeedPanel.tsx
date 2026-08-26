@@ -12,6 +12,8 @@ import { PlantSynthOutputVisualizer } from './PlantSynthOutputVisualizer'
 import { DroneChannelRack } from './DroneChannelRack'
 import { micTempoMatcher } from '../../audio/tempo/MicTempoMatcher'
 import { useMicTempo } from '../../audio/tempo/useMicTempo'
+import { plantSynthEngineSource } from '../../audio/sources/PlantSynthEngineSource'
+import { usePlantSynthEngine } from '../../audio/sources/usePlantSynthEngine'
 
 const VOICE_COUNT = 6
 const BANK_SIZE = 16
@@ -45,7 +47,25 @@ function PlantSynthTabs({ mode, onChange }: { mode: 'synth' | 'drone'; onChange:
   return <div className="plant-synth-tabs"><button className={mode === 'synth' ? 'active' : ''} onClick={() => onChange('synth')}>STEP SAMPLER</button><button className={mode === 'drone' ? 'active' : ''} onClick={() => onChange('drone')}>DRONE BANK · 10 CH</button></div>
 }
 
-export function FeedPanel({ active, sourceLabel, onClose }: { active: boolean; sourceLabel?: string; onClose: () => void }) {
+function PlantSynthMasterTransport({ activeSource }: { activeSource?: string }) {
+  const engine = usePlantSynthEngine()
+  const start = async () => {
+    if (controller.getSnapshot().feeding) await controller.stop()
+    await controller.start(plantSynthEngineSource)
+  }
+  const stop = async () => {
+    if (activeSource?.startsWith('Plant Synth Engine')) await controller.stop()
+    else await plantSynthEngineSource.stop()
+  }
+  return <section className="plant-synth-master">
+    <div><span><i className={engine.running ? 'live' : ''} />MASTER MIX</span><b>{engine.activeSampler ? 'STEP' : '—'} + {engine.activeDrones ? 'DRONES' : '—'}</b><small>{engine.lastEvent}</small></div>
+    <button className={engine.running ? 'active' : ''} onClick={() => void start()}>▶ PLAY BOTH</button>
+    <button disabled={!engine.running} onClick={() => void stop()}>■ STOP BOTH</button>
+    <label><input type="checkbox" checked={engine.synchronized} onChange={(event) => plantSynthEngineSource.setSynchronized(event.target.checked)} /><i /><span><strong>{engine.synchronized ? 'SYNCHRONIZED' : 'FREE RUNNING'}</strong><small>{engine.synchronized ? 'shared phase start' : 'independent start times'}</small></span></label>
+  </section>
+}
+
+export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active: boolean; sourceLabel?: string; onClose: () => void; onMinimize: () => void }) {
   const input = useRef<HTMLInputElement>(null)
   const synthInput = useRef<HTMLInputElement>(null)
   const trackInput = useRef<HTMLInputElement>(null)
@@ -57,7 +77,7 @@ export function FeedPanel({ active, sourceLabel, onClose }: { active: boolean; s
   const synth = useSynthPlant()
   const drone = useDroneSource()
   const micTempo = useMicTempo()
-  const [view, setView] = useState<'menu' | 'synth' | 'drone'>(() => sourceLabel?.includes('Step sampler') ? 'synth' : sourceLabel?.includes('Drone bank') ? 'drone' : 'menu')
+  const [view, setView] = useState<'menu' | 'synth' | 'drone'>(() => sourceLabel?.includes('Step sampler') || sourceLabel?.startsWith('Plant Synth Engine') ? 'synth' : sourceLabel?.includes('Drone bank') ? 'drone' : 'menu')
   useEffect(() => {
     if (micTempo.status === 'locked' && micTempo.bpm >= 40 && micTempo.bpm <= 240 && synthPlantSource.getSnapshot().bpm !== micTempo.bpm) synthPlantSource.setBpm(micTempo.bpm)
   }, [micTempo.bpm, micTempo.status])
@@ -149,12 +169,14 @@ export function FeedPanel({ active, sourceLabel, onClose }: { active: boolean; s
   return (
     <aside className={`panel feed-panel${showSynth ? ' synthplant-panel' : ''}${showDrone ? ' drone-panel' : ''}`}>
       <button className="panel-close" onClick={onClose} aria-label="Close">×</button>
+      <button className="panel-minimize" onClick={onMinimize} aria-label="Minimize">—</button>
       <p className="eyebrow">NUTRITION SOURCE</p>
       <h2>{showSynth || showDrone ? 'Plant Synth Engine' : 'Feed the organism'}</h2>
       {showSynth ? (
         <div className="synthplant-console">
           <nav className="feed-subnav"><button onClick={() => setView('menu')}>← BACK TO FEED</button><button onClick={onClose}>EXIT ×</button></nav>
           <PlantSynthTabs mode="synth" onChange={setView} />
+          <PlantSynthMasterTransport activeSource={sourceLabel} />
           <div className="synthplant-head"><span><i className={synth.running && !synth.paused ? 'live' : ''} />SIX-VOICE STEP SAMPLER</span><b>{synth.tracks.length}/6 SAMPLES</b></div>
           <div className="synthplant-transport">
             <button className={synth.running && !synth.paused ? 'active' : ''} onClick={() => void startSynth()}>▶ START</button>
@@ -212,6 +234,7 @@ export function FeedPanel({ active, sourceLabel, onClose }: { active: boolean; s
         <div className="drone-console">
           <nav className="feed-subnav"><button onClick={() => setView('menu')}>← BACK TO FEED</button><button onClick={onClose}>EXIT ×</button></nav>
           <PlantSynthTabs mode="drone" onChange={setView} />
+          <PlantSynthMasterTransport activeSource={sourceLabel} />
           <header className="drone-head"><span><i className={drone.running ? 'live' : ''} />MULTI-DRONE PROCESSOR</span><b>{drone.channels.length}/10 CHANNELS</b></header>
           <PlantSynthOutputVisualizer active={drone.running} />
           <div className="drone-transport">

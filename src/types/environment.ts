@@ -1,4 +1,4 @@
-export type SetScenario = 'black' | 'cyclorama' | 'chamber' | 'deep-space'
+export type SetScenario = 'black' | 'hacker' | 'alien' | 'luxury'
 export type LightingPreset = 'balanced' | 'dramatic' | 'nocturne'
 
 export interface LightingSettings {

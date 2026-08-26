@@ -52,6 +52,8 @@ export class SynthPlantSource implements AudioSource {
   get label() { return `Plant Synth · Step sampler · ${this.snapshot.tracks.length} samples` }
 
   private files = new Map<number, File>()
+  private preparedBuffers = new Map<number, AudioBuffer>()
+  private armedStartAt?: number
   private library: File[] = []
   private previews = new Map<number, { audio: HTMLAudioElement; url: string }>()
   private output?: GainNode
@@ -78,6 +80,7 @@ export class SynthPlantSource implements AudioSource {
   load(files: File[]) {
     this.stopPreviews()
     this.library = files.filter((file) => this.isAudioFile(file))
+    this.preparedBuffers.clear()
     const accepted = this.library.slice(0, MAX_SAMPLES)
     this.files = new Map(accepted.map((file, slot) => [slot, file]))
     const random = mulberry32(hashString(accepted.map((file) => `${file.name}:${file.size}`).join('|')))
@@ -91,6 +94,7 @@ export class SynthPlantSource implements AudioSource {
     this.stopPreview(slot)
     if (!this.library.some((entry) => this.sameFile(entry, file))) this.library.push(file)
     this.files.set(slot, file)
+    this.preparedBuffers.delete(slot)
     const random = mulberry32(hashString(`${slot}:${file.name}:${file.size}`))
     this.random = random
     const tracks = this.snapshot.tracks.filter((track) => track.slot !== slot)
@@ -127,6 +131,16 @@ export class SynthPlantSource implements AudioSource {
     try { await audio.play() } catch { cleanup() }
   }
 
+  async prepare(context: AudioContext): Promise<void> {
+    await Promise.all(this.snapshot.tracks.map(async (track) => {
+      if (this.preparedBuffers.has(track.slot)) return
+      const file = this.files.get(track.slot)
+      if (file) this.preparedBuffers.set(track.slot, await context.decodeAudioData(await file.arrayBuffer()))
+    }))
+  }
+
+  armStart(time: number) { this.armedStartAt = time }
+
   async start(context: AudioContext): Promise<void> {
     if (!this.files.size) throw new Error('Synthplant needs at least one audio sample')
     this.stopPreviews()
@@ -149,11 +163,8 @@ export class SynthPlantSource implements AudioSource {
     reverbInput.connect(convolver).connect(reverbReturn).connect(this.output)
     this.reverbInput = reverbInput
 
-    const buffers = new Map<number, AudioBuffer>()
-    await Promise.all(this.snapshot.tracks.map(async (track) => {
-      const file = this.files.get(track.slot)
-      if (file) buffers.set(track.slot, await context.decodeAudioData(await file.arrayBuffer()))
-    }))
+    await this.prepare(context)
+    const buffers = this.preparedBuffers
     this.snapshot.tracks.forEach((track) => {
       const buffer = buffers.get(track.slot)
       if (!buffer) return
@@ -182,7 +193,8 @@ export class SynthPlantSource implements AudioSource {
     this.schedulerStep = 0
     // Leave enough time for AudioEngine to attach the analyser and destination
     // after decoding before the first scheduled sample begins.
-    this.nextStepTime = context.currentTime + 0.12
+    this.nextStepTime = Math.max(context.currentTime + 0.04, this.armedStartAt ?? context.currentTime + 0.12)
+    this.armedStartAt = undefined
     if (!this.externalClock) this.runScheduler()
     this.publish()
   }

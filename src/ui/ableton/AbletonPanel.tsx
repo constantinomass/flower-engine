@@ -10,7 +10,7 @@ import { controller } from '../../app/AudioPlantController'
 
 const mappings = [['CLOCK', 'TEMPO / PHASE'], ['NOTE VELOCITY', 'VC → SHOCK'], ['CC 1', 'ENERGY'], ['CC 2', 'BASS / BODY'], ['CC 3', 'TENSION'], ['CC 4', 'PARTICLES'], ['CC 5', 'BLOOM'], ['CC 6', 'WIND'], ['CC 7', 'SHOCK'], ['CV A', 'BLOOM / CORE'], ['CV B', 'WIND / SHOCK']] as const
 
-export function AbletonPanel({ onClose }: { onClose: () => void }) {
+export function AbletonPanel({ onClose, onMinimize }: { onClose: () => void; onMinimize: () => void }) {
   const midi = useAbletonMidi()
   const cv = useAbletonCv()
   const sync = useAbletonSync()
@@ -51,6 +51,7 @@ export function AbletonPanel({ onClose }: { onClose: () => void }) {
 
   return <aside className="panel ableton-panel">
     <button className="panel-close" onClick={onClose} aria-label="Close">×</button>
+    <button className="panel-minimize" onClick={onMinimize} aria-label="Minimize">—</button>
     <p className="eyebrow">ABLETON LIVE · MODULAR CONNECTIVITY</p>
     <h2>Signal and sync hub</h2>
 

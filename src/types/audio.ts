@@ -1,4 +1,4 @@
-export type AudioSourceType = 'microphone' | 'file' | 'synthplant' | 'drone' | 'system' | 'stream'
+export type AudioSourceType = 'microphone' | 'file' | 'synthplant' | 'drone' | 'plant-synth' | 'system' | 'stream'
 
 export interface AudioSource {
   readonly id: string

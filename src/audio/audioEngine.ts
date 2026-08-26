@@ -24,7 +24,7 @@ export class AudioEngine {
     analyser.fftSize = 2048
     analyser.smoothingTimeConstant = 0.62
     source.getAudioNode().connect(analyser)
-    if (source.type === 'file' || source.type === 'synthplant' || source.type === 'drone') analyser.connect(this.context.destination)
+    if (source.type === 'file' || source.type === 'synthplant' || source.type === 'drone' || source.type === 'plant-synth') analyser.connect(this.context.destination)
     // File decoding can outlive the original click gesture on stricter browser
     // implementations. Resume once more after the complete graph exists.
     await this.context.resume()

@@ -9,13 +9,14 @@ const metricLabels: Array<[keyof PlantMind['metabolism'], string]> = [
   ['complexity', 'Complexity'], ['stability', 'Stability'], ['memoryDepth', 'Memory depth'], ['entropy', 'Entropy'],
 ]
 
-export function BiologyPanel({ plant, visualSettings, plantScale, onVisualSettings, onPlantScale, onClose }: {
+export function BiologyPanel({ plant, visualSettings, plantScale, onVisualSettings, onPlantScale, onClose, onMinimize }: {
   plant: PlantMind
   visualSettings: VisualSettings
   plantScale: number
   onVisualSettings: (settings: VisualSettings) => void
   onPlantScale: (scale: number) => void
   onClose: () => void
+  onMinimize: () => void
 }) {
   const touchDesigner = useTouchDesigner()
   const visualControls: Array<[keyof VisualSettings, string, number, number]> = [
@@ -28,6 +29,7 @@ export function BiologyPanel({ plant, visualSettings, plantScale, onVisualSettin
   return (
     <aside className="panel biology-panel">
       <button className="panel-close" onClick={onClose} aria-label="Close">×</button>
+      <button className="panel-minimize" onClick={onMinimize} aria-label="Minimize">—</button>
       <p className="eyebrow">BIOLOGICAL INSTRUMENTATION</p>
       <h2>Current state</h2>
       <div className="metric-list">

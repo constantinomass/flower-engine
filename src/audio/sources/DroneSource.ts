@@ -25,6 +25,7 @@ class DroneSource implements AudioSource {
   private reverbWet?: GainNode
   private saturationNode?: WaveShaperNode
   private runtimes = new Map<string, DroneRuntime>()
+  private armedStartAt?: number
   private listeners = new Set<() => void>()
   private snapshot: DroneSnapshot = { loaded: false, running: false, channels: [], speed: 0.5, loop: true, autoPlay: true, filter: 0.42, saturation: 0.12, delay: 0.28, reverb: 0.5 }
 
@@ -66,6 +67,8 @@ class DroneSource implements AudioSource {
     }) }
     this.publish()
   }
+
+  armStart(time: number) { this.armedStartAt = time }
 
   async start(context: AudioContext): Promise<void> {
     if (!this.files.size) throw new Error('Plant Synth drone bank needs at least one audio file')
@@ -124,7 +127,8 @@ class DroneSource implements AudioSource {
     this.saturationNode = saturation
     this.applyEffects()
     await context.resume()
-    const startAt = context.currentTime + 0.1
+    const startAt = Math.max(context.currentTime + 0.03, this.armedStartAt ?? context.currentTime + 0.1)
+    this.armedStartAt = undefined
     this.snapshot.channels.forEach((channel) => {
       const buffer = decoded.get(channel.slot)
       if (buffer && channel.enabled) this.createRuntime(channel, buffer, saturation, startAt)

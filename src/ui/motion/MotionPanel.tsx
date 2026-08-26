@@ -4,7 +4,7 @@ import { controller } from '../../app/AudioPlantController'
 
 const BODY_POINTS = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]
 
-export function MotionPanel({ onClose }: { onClose: () => void }) {
+export function MotionPanel({ onClose, onMinimize }: { onClose: () => void; onMinimize: () => void }) {
   const video = useRef<HTMLVideoElement>(null)
   const overlay = useRef<HTMLCanvasElement>(null)
   const [active, setActive] = useState(false)
@@ -79,6 +79,7 @@ export function MotionPanel({ onClose }: { onClose: () => void }) {
 
   return <aside className="panel motion-panel">
     <button className="panel-close" onClick={() => { stop(); onClose() }} aria-label="Close">×</button>
+    <button className="panel-minimize" onClick={onMinimize} aria-label="Minimize">—</button>
     <p className="eyebrow">KINETIC POLLINATION</p>
     <h2>Dance monitor</h2>
     <div className={active ? 'motion-monitor active' : 'motion-monitor'}>
