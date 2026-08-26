@@ -140,10 +140,14 @@ export class SynthPlantSource implements AudioSource {
       panner.connect(reverbSend).connect(reverbInput)
       this.runtimes.set(track.id, { buffer, panner, delay, delayWet, feedback, reverbSend })
     })
+    if (!this.runtimes.size) throw new Error('The selected samples could not be decoded by this browser')
+    await context.resume()
     this.createNoise(context)
     this.snapshot = { ...this.snapshot, running: true, paused: false, currentStep: -1 }
     this.schedulerStep = 0
-    this.nextStepTime = context.currentTime + 0.06
+    // Leave enough time for AudioEngine to attach the analyser and destination
+    // after decoding before the first scheduled sample begins.
+    this.nextStepTime = context.currentTime + 0.12
     if (!this.externalClock) this.runScheduler()
     this.publish()
   }

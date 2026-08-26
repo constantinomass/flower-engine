@@ -1,9 +1,13 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { MicrophoneSource } from '../../audio/sources/MicrophoneSource'
 import { FileSource } from '../../audio/sources/FileSource'
 import { controller } from '../../app/AudioPlantController'
 import { synthPlantSource, type SynthPlantTrack } from '../../audio/sources/SynthPlantSource'
 import { useSynthPlant } from '../../audio/sources/useSynthPlant'
+import { droneSource } from '../../audio/sources/DroneSource'
+import { useDroneSource } from '../../audio/sources/useDroneSource'
+import { abletonMidiLink } from '../../integrations/ableton/AbletonMidiLink'
+import { abletonSyncRouter } from '../../integrations/ableton/AbletonSyncRouter'
 
 const VOICE_COUNT = 6
 const STEP_COUNT = 64
@@ -38,8 +42,16 @@ export function FeedPanel({ active, sourceLabel, onClose }: { active: boolean; s
   const input = useRef<HTMLInputElement>(null)
   const synthInput = useRef<HTMLInputElement>(null)
   const trackInput = useRef<HTMLInputElement>(null)
+  const droneInput = useRef<HTMLInputElement>(null)
   const pendingSlot = useRef(0)
   const synth = useSynthPlant()
+  const drone = useDroneSource()
+  const [view, setView] = useState<'menu' | 'synth' | 'drone'>(() => sourceLabel?.startsWith('Synthplant') ? 'synth' : sourceLabel?.startsWith('Drone') ? 'drone' : 'menu')
+  const ensureAudibleSynthClock = () => {
+    // Loading and local PLAY must remain audible when a previously armed Live
+    // clock is no longer transmitting. A running Live transport stays master.
+    if (synthPlantSource.getSnapshot().clockSource === 'ableton-midi' && !abletonMidiLink.getSnapshot().running) abletonSyncRouter.setSynthplantClock(false)
+  }
   const chooseFile = () => input.current?.click()
   const onFile = (file?: File) => { if (file) void controller.start(new FileSource(file)); onClose() }
   const onSynthFiles = async (files: FileList | null) => {
@@ -47,13 +59,16 @@ export function FeedPanel({ active, sourceLabel, onClose }: { active: boolean; s
     if (!selected.length) return
     if (controller.getSnapshot().feeding) await controller.stop()
     synthPlantSource.load(selected)
+    ensureAudibleSynthClock()
     await controller.start(synthPlantSource)
     if (synthInput.current) synthInput.current.value = ''
   }
   const startSynth = async () => {
+    setView('synth')
     if (!synth.tracks.length) return synthInput.current?.click()
     if (synth.running && synth.paused) return synthPlantSource.resumeTransport()
     if (synth.running) return
+    ensureAudibleSynthClock()
     if (controller.getSnapshot().feeding) await controller.stop()
     await controller.start(synthPlantSource)
   }
@@ -64,25 +79,47 @@ export function FeedPanel({ active, sourceLabel, onClose }: { active: boolean; s
   const onTrackFile = async (file?: File) => {
     if (!file) return
     if (controller.getSnapshot().feeding) await controller.stop()
-    if (synthPlantSource.loadSlot(file, pendingSlot.current)) await controller.start(synthPlantSource)
+    if (synthPlantSource.loadSlot(file, pendingSlot.current)) { ensureAudibleSynthClock(); await controller.start(synthPlantSource) }
     if (trackInput.current) trackInput.current.value = ''
   }
   const generateAndPlay = async () => {
     if (!synth.tracks.length) return synthInput.current?.click()
     if (controller.getSnapshot().feeding) await controller.stop()
     synthPlantSource.generateIndividualSettings()
+    ensureAudibleSynthClock()
     await controller.start(synthPlantSource)
   }
-  const synthActive = active && sourceLabel?.startsWith('Synthplant')
-  const showSynth = synthActive || (!active && synth.tracks.length > 0)
+  const onDroneFile = async (file?: File) => {
+    if (!file || !droneSource.load(file)) return
+    setView('drone')
+    if (drone.autoPlay) {
+      if (controller.getSnapshot().feeding) await controller.stop()
+      await controller.start(droneSource)
+    }
+    if (droneInput.current) droneInput.current.value = ''
+  }
+  const startDrone = async () => {
+    setView('drone')
+    if (!drone.loaded) return droneInput.current?.click()
+    if (drone.running) return
+    if (controller.getSnapshot().feeding) await controller.stop()
+    await controller.start(droneSource)
+  }
+  const stopDrone = async () => {
+    if (active && sourceLabel?.startsWith('Drone')) await controller.stop()
+    else await droneSource.stop()
+  }
+  const showSynth = view === 'synth'
+  const showDrone = view === 'drone'
   const slots = Array.from({ length: VOICE_COUNT }, (_, index) => synth.tracks.find((track) => track.slot === index))
   return (
-    <aside className={`panel feed-panel${showSynth ? ' synthplant-panel' : ''}`}>
+    <aside className={`panel feed-panel${showSynth ? ' synthplant-panel' : ''}${showDrone ? ' drone-panel' : ''}`}>
       <button className="panel-close" onClick={onClose} aria-label="Close">×</button>
       <p className="eyebrow">NUTRITION SOURCE</p>
-      <h2>{synthActive ? 'Synthplant sampler' : active ? 'Absorbing' : showSynth ? 'Synthplant sampler' : 'Feed the organism'}</h2>
+      <h2>{showSynth ? 'Synthplant sampler' : showDrone ? 'Drone generator' : 'Feed the organism'}</h2>
       {showSynth ? (
         <div className="synthplant-console">
+          <nav className="feed-subnav"><button onClick={() => setView('menu')}>← BACK TO FEED</button><button onClick={onClose}>EXIT ×</button></nav>
           <div className="synthplant-head"><span><i className={synth.running && !synth.paused ? 'live' : ''} />SIX-VOICE NUTRIENT SAMPLER</span><b>{synth.tracks.length}/6 SAMPLES</b></div>
           <div className="synthplant-transport">
             <button className={synth.running && !synth.paused ? 'active' : ''} onClick={() => void startSynth()}>▶ START</button>
@@ -130,14 +167,32 @@ export function FeedPanel({ active, sourceLabel, onClose }: { active: boolean; s
             </div>
           </section>
           <div className="synthplant-actions"><button onClick={() => synthInput.current?.click()}>LOAD / REPLACE SAMPLE SET</button><span>Browser-decodable WAV, AIFF, MP3, AAC, OGG, FLAC or WebM · first six files</span></div>
+          {synth.clockSource === 'ableton-midi' && !abletonMidiLink.getSnapshot().running && <p className="source-warning">Ableton Clock is armed but its transport is stopped. START automatically returns to the internal clock so the sampler remains audible.</p>}
         </div>
-      ) : active ? (
-        <>
-          <p className="source-name">{sourceLabel}</p>
-          <div className="absorption-line"><i /><i /><i /><i /></div>
-          <button className="primary-action" onClick={() => void controller.stop()}>End session</button>
-        </>
+      ) : showDrone ? (
+        <div className="drone-console">
+          <nav className="feed-subnav"><button onClick={() => setView('menu')}>← BACK TO FEED</button><button onClick={onClose}>EXIT ×</button></nav>
+          <header className="drone-head"><span><i className={drone.running ? 'live' : ''} />SAMPLE-FED DRONE PROCESSOR</span><b>{drone.fileName ?? 'NO AUDIO LOADED'}</b></header>
+          <div className="drone-transport">
+            <button className={drone.running ? 'active' : ''} onClick={() => void startDrone()}>▶ PLAY</button>
+            <button disabled={!drone.running} onClick={() => void stopDrone()}>■ STOP</button>
+            <button onClick={() => droneInput.current?.click()}>{drone.loaded ? '↥ REPLACE AUDIO' : '↥ LOAD AUDIO'}</button>
+          </div>
+          <div className="drone-playback">
+            <label><span>SPEED</span><input type="range" min="0.1" max="2" step="0.01" value={drone.speed} onChange={(event) => droneSource.setSpeed(Number(event.target.value))} /><em>{drone.speed.toFixed(2)}×</em></label>
+            <label className="drone-switch"><input type="checkbox" checked={drone.loop} onChange={(event) => droneSource.setLoop(event.target.checked)} /><i /><span>LOOP PLAYING</span></label>
+            <label className="drone-switch"><input type="checkbox" checked={drone.autoPlay} onChange={(event) => droneSource.setAutoPlay(event.target.checked)} /><i /><span>AUTO PLAY ON IMPORT</span></label>
+          </div>
+          <section className="drone-effects">
+            <p className="eyebrow">FOUR EFFECT UNITS</p>
+            {([['filter', '01 · DARK FILTER'], ['saturation', '02 · SATURATION'], ['delay', '03 · DELAY FIELD'], ['reverb', '04 · REVERB SPACE']] as const).map(([effect, label]) => <label key={effect}><span>{label}</span><input type="range" min="0" max="1" step="0.01" value={drone[effect]} onChange={(event) => droneSource.setEffect(effect, Number(event.target.value))} /><em>{drone[effect].toFixed(2)}</em></label>)}
+          </section>
+          <p className="drone-note">Slow the imported sound, loop it, and reshape it into a continuous nutrient field. The processed output feeds the same local analysis and plant-reaction engine.</p>
+          {drone.error && <p className="source-warning">{drone.error}</p>}
+        </div>
       ) : (
+        <>
+        {active && <div className="active-feed-strip"><span><i />CURRENTLY ABSORBING</span><b>{sourceLabel}</b><button onClick={() => void controller.stop()}>END SESSION</button></div>}
         <div className="source-grid">
           <button onClick={() => { void controller.start(new MicrophoneSource()); onClose() }}>
             <span className="source-glyph">◌</span><strong>Live listening</strong><small>Microphone or line input</small>
@@ -145,17 +200,22 @@ export function FeedPanel({ active, sourceLabel, onClose }: { active: boolean; s
           <button onClick={chooseFile}>
             <span className="source-glyph">◇</span><strong>Audio file</strong><small>Processed on this device</small>
           </button>
-          <button onClick={() => void startSynth()}>
+          <button onClick={() => { setView('synth'); if (!synth.tracks.length) synthInput.current?.click() }}>
             <span className="source-glyph">⌁</span><strong>Synthplant</strong><small>{synth.tracks.length ? `Resume loaded ${synth.tracks.length}-sample set` : 'Load up to six samples and sequence their growth'}</small>
+          </button>
+          <button onClick={() => { setView('drone'); if (!drone.loaded) droneInput.current?.click() }}>
+            <span className="source-glyph">≈</span><strong>Drone generator</strong><small>{drone.loaded ? `Process ${drone.fileName}` : 'Loop and process an imported audio file'}</small>
           </button>
           <button disabled>
             <span className="source-glyph">✣</span><strong>Audio Seed</strong><small>Arriving in the Seed phase</small>
           </button>
           <input ref={input} hidden type="file" accept="audio/*" onChange={(event) => onFile(event.target.files?.[0])} />
         </div>
+        </>
       )}
       <input ref={synthInput} hidden multiple type="file" accept="audio/*,.wav,.wave,.mp3,.m4a,.aac,.aif,.aiff,.ogg,.flac,.webm" onChange={(event) => void onSynthFiles(event.target.files)} />
       <input ref={trackInput} hidden type="file" accept="audio/*,.wav,.wave,.mp3,.m4a,.aac,.aif,.aiff,.ogg,.flac,.webm" onChange={(event) => void onTrackFile(event.target.files?.[0])} />
+      <input ref={droneInput} hidden type="file" accept="audio/*,.wav,.wave,.mp3,.m4a,.aac,.aif,.aiff,.ogg,.flac,.webm" onChange={(event) => void onDroneFile(event.target.files?.[0])} />
       <p className="privacy-note">Raw audio never leaves this device. Browser security requires an explicit choice before listening begins.</p>
     </aside>
   )
