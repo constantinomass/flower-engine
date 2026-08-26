@@ -10,6 +10,8 @@ export class AudioEngine {
   private analyserNode?: AnalyserNode
   private analyser?: DspAnalyser
   private source?: AudioSource
+  private layers = new Map<string, AudioSource>()
+  private analyserMonitored = false
   private timer?: number
   private reactive = { ...dormantReactiveState }
 
@@ -24,7 +26,8 @@ export class AudioEngine {
     analyser.fftSize = 2048
     analyser.smoothingTimeConstant = 0.62
     source.getAudioNode().connect(analyser)
-    if (source.type === 'file' || source.type === 'synthplant' || source.type === 'drone' || source.type === 'plant-synth') analyser.connect(this.context.destination)
+    this.analyserMonitored = source.type === 'file' || source.type === 'synthplant' || source.type === 'drone' || source.type === 'plant-synth'
+    if (this.analyserMonitored) analyser.connect(this.context.destination)
     // File decoding can outlive the original click gesture on stricter browser
     // implementations. Resume once more after the complete graph exists.
     await this.context.resume()
@@ -34,18 +37,48 @@ export class AudioEngine {
     this.tick()
   }
 
+  async addLayer(source: AudioSource): Promise<void> {
+    if (!this.context || !this.analyserNode || !this.source) { await this.start(source); return }
+    if (source.id === this.source.id || this.layers.has(source.id)) return
+    try {
+      await source.start(this.context)
+      const output = source.getAudioNode()
+      output.connect(this.analyserNode)
+      // A microphone primary must never be monitored through the analyser. In
+      // that case only the added generated-audio layer is routed to speakers.
+      if (!this.analyserMonitored) output.connect(this.context.destination)
+      this.layers.set(source.id, source)
+      await this.context.resume()
+    } catch (error) {
+      await source.stop()
+      throw error
+    }
+  }
+
+  async removeLayer(id: string): Promise<void> {
+    const layer = this.layers.get(id)
+    if (!layer) return
+    this.layers.delete(id)
+    await layer.stop()
+  }
+
   async stop(): Promise<void> {
     if (this.timer) window.clearTimeout(this.timer)
     this.timer = undefined
-    await this.source?.stop()
+    const layers = [...this.layers.values()]
+    this.layers.clear()
+    await Promise.all([this.source?.stop(), ...layers.map((layer) => layer.stop())])
     this.analyserNode?.disconnect()
     this.source = undefined
     this.analyser = undefined
+    this.analyserMonitored = false
     this.reactive = { ...dormantReactiveState }
     this.bus.emit('REACTIVE_STATE', this.reactive)
   }
 
   get activeSource(): AudioSource | undefined { return this.source }
+  get activeLayers(): AudioSource[] { return [...this.layers.values()] }
+  hasLayer(id: string): boolean { return this.layers.has(id) }
 
   private tick = (): void => {
     if (!this.analyser) return

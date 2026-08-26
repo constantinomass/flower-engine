@@ -130,25 +130,38 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
     ensureAudibleSynthClock()
     await controller.start(synthPlantSource)
   }
+  const stopDroneAudio = async () => {
+    if (controller.hasAudioLayer(droneSource.id)) await controller.stopAudioLayer(droneSource.id)
+    else if (controller.audio.activeSource?.id === droneSource.id) await controller.stop()
+    else await droneSource.stop()
+  }
+  const playDroneLayer = async () => {
+    if (controller.audio.activeSource?.id === droneSource.id) {
+      droneSource.getSnapshot().channels.filter((channel) => channel.enabled).forEach((channel) => droneSource.playChannel(channel.id))
+      return
+    }
+    await controller.addAudioLayer(droneSource)
+  }
   const onDroneFiles = async (files: FileList | null) => {
     const selected = Array.from(files ?? [])
     if (!selected.length) return
-    if (controller.getSnapshot().feeding) await controller.stop()
+    if (droneSource.getSnapshot().running || controller.hasAudioLayer(droneSource.id) || controller.audio.activeSource?.id === droneSource.id) await stopDroneAudio()
     if (!droneSource.load(selected)) return
     await droneSource.prepare()
     setView('drone')
     if (drone.autoPlay) {
-      await controller.start(droneSource)
+      await playDroneLayer()
     }
     if (droneInput.current) droneInput.current.value = ''
   }
   const chooseDroneSlot = (slot: number) => { pendingDroneSlot.current = slot; droneSlotInput.current?.click() }
   const onDroneSlotFile = async (file?: File) => {
     if (!file) return
-    if (controller.getSnapshot().feeding) await controller.stop()
+    const restartDrone = droneSource.getSnapshot().running || controller.hasAudioLayer(droneSource.id) || controller.audio.activeSource?.id === droneSource.id
+    if (restartDrone) await stopDroneAudio()
     if (droneSource.loadSlot(file, pendingDroneSlot.current)) {
       await droneSource.prepare()
-      if (drone.autoPlay) await controller.start(droneSource)
+      if (drone.autoPlay || restartDrone) await playDroneLayer()
     }
     if (droneSlotInput.current) droneSlotInput.current.value = ''
   }
@@ -156,12 +169,10 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
     setView('drone')
     if (!drone.loaded) return droneInput.current?.click()
     if (drone.running) return
-    if (controller.getSnapshot().feeding) await controller.stop()
-    await controller.start(droneSource)
+    await playDroneLayer()
   }
   const stopDrone = async () => {
-    if (active && sourceLabel?.includes('Drone bank')) await controller.stop()
-    else await droneSource.stop()
+    await stopDroneAudio()
   }
   const showSynth = view === 'synth'
   const showDrone = view === 'drone'

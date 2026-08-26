@@ -20,6 +20,7 @@ import { useLabWorkspace } from './ui/lab/useLabWorkspace'
 
 type Panel = 'feed' | 'biology' | 'memory' | 'motion' | 'set' | 'ableton' | 'lab' | undefined
 type ViewMode = 'hybrid' | 'lab'
+const GENIE_DURATION = 280
 
 const MotionPanel = lazy(() => import('./ui/motion/MotionPanel').then((module) => ({ default: module.MotionPanel })))
 
@@ -42,6 +43,7 @@ export default function App() {
   const [appearance, setAppearance] = useState<LabAppearanceSettings>({ ...defaultLabAppearance })
   const lab = useLabWorkspace({ appearance: defaultLabAppearance, visual: defaultVisualSettings, environment: defaultEnvironmentSettings })
   useEffect(() => { void controller.initialise(); return () => { if (controller.getSnapshot().feeding) void controller.stop() } }, [])
+  useEffect(() => () => { if (panelTimer.current) window.clearTimeout(panelTimer.current) }, [])
   const plant = state.plant
   const activeAppearance = view === 'lab' ? lab.configuration.appearance : appearance
   const activeVisual = view === 'lab' ? lab.configuration.visual : visualSettings
@@ -50,20 +52,20 @@ export default function App() {
   const closePanel = () => {
     if (!panel) return
     clearPanelTimer(); setPanelMotion('closing')
-    panelTimer.current = window.setTimeout(() => { setPanel(undefined); setPanelMinimized(false); setPanelMotion(undefined) }, 360)
+    panelTimer.current = window.setTimeout(() => { setPanel(undefined); setPanelMinimized(false); setPanelMotion(undefined) }, GENIE_DURATION)
   }
   const minimizePanel = () => {
     clearPanelTimer(); setPanelMotion('minimizing')
-    panelTimer.current = window.setTimeout(() => { setPanelMinimized(true); setPanelMotion(undefined) }, 360)
+    panelTimer.current = window.setTimeout(() => { setPanelMinimized(true); setPanelMotion(undefined) }, GENIE_DURATION)
   }
   const restorePanel = () => {
     clearPanelTimer(); setPanelMinimized(false); setPanelMotion('expanding')
-    panelTimer.current = window.setTimeout(() => setPanelMotion(undefined), 430)
+    panelTimer.current = window.setTimeout(() => setPanelMotion(undefined), GENIE_DURATION)
   }
   const openPanel = (next: Exclude<Panel, undefined>) => {
     if (panel === next) { if (panelMinimized) restorePanel(); else closePanel(); return }
     clearPanelTimer(); setPanel(next); setPanelMinimized(false); setPanelMotion('opening')
-    panelTimer.current = window.setTimeout(() => setPanelMotion(undefined), 430)
+    panelTimer.current = window.setTimeout(() => setPanelMotion(undefined), GENIE_DURATION)
   }
   const applyLabToHybrid = () => {
     setAppearance({ ...lab.configuration.appearance })

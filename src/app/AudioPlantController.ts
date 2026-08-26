@@ -86,6 +86,29 @@ export class AudioPlantController {
     } catch (error) { this.setError(error) }
   }
 
+  async addAudioLayer(source: AudioSource): Promise<void> {
+    try {
+      if (!this.audio.activeSource) { await this.start(source); return }
+      await this.audio.addLayer(source)
+      const sourceLabel = [this.audio.activeSource, ...this.audio.activeLayers].map((entry) => entry.label).join(' + ')
+      this.snapshot.feeding = true
+      this.snapshot.behaviourState = 'listening'
+      this.snapshot.sourceLabel = sourceLabel
+      this.snapshot.error = undefined
+      if (this.currentSession) this.currentSession.sourceLabel = sourceLabel
+      this.publish()
+    } catch (error) { this.setError(error) }
+  }
+
+  async stopAudioLayer(id: string): Promise<void> {
+    await this.audio.removeLayer(id)
+    const sourceLabel = [this.audio.activeSource, ...this.audio.activeLayers].filter(Boolean).map((entry) => entry!.label).join(' + ')
+    this.snapshot.sourceLabel = sourceLabel || undefined
+    this.publish()
+  }
+
+  hasAudioLayer(id: string): boolean { return this.audio.hasLayer(id) }
+
   async stop(): Promise<void> {
     await this.audio.stop()
     if (this.currentSession) {

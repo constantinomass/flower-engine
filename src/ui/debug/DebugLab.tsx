@@ -4,6 +4,8 @@ import { controller } from '../../app/AudioPlantController'
 import type { AppSnapshot } from '../../app/AudioPlantController'
 import { SpectrumAnalyser } from './SpectrumAnalyser'
 
+const GENIE_DURATION = 280
+
 export function DebugLab({ state }: { state: AppSnapshot }) {
   const [minimized, setMinimized] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -15,8 +17,8 @@ export function DebugLab({ state }: { state: AppSnapshot }) {
   })
   const restoreBounds = useRef(bounds)
   const frame = state.lastFrame
-  useEffect(() => { const timer = window.setTimeout(() => setGenie(undefined), 430); return () => window.clearTimeout(timer) }, [])
-  const closeLab = () => { setGenie('minimizing'); window.setTimeout(() => controller.setDebug(false), 360) }
+  useEffect(() => { const timer = window.setTimeout(() => setGenie(undefined), GENIE_DURATION); return () => window.clearTimeout(timer) }, [])
+  const closeLab = () => { setGenie('minimizing'); window.setTimeout(() => controller.setDebug(false), GENIE_DURATION) }
   const simulate = (days: number, chaotic = false) => {
     const profile = neutralAesthetic()
     if (chaotic) { profile.stableChaotic = 0.9; profile.smoothAbrasive = 0.8; profile.predictableSurprising = 0.86; profile.tonalNoisy = 0.75 }
@@ -58,16 +60,16 @@ export function DebugLab({ state }: { state: AppSnapshot }) {
     setExpanded(!expanded)
     setMinimized(false)
     setGenie('expanding')
-    window.setTimeout(() => setGenie(undefined), 420)
+    window.setTimeout(() => setGenie(undefined), GENIE_DURATION)
   }
   const toggleMinimized = () => {
     if (minimized) {
       setMinimized(false)
       setGenie('expanding')
-      window.setTimeout(() => setGenie(undefined), 420)
+      window.setTimeout(() => setGenie(undefined), GENIE_DURATION)
     } else {
       setGenie('minimizing')
-      window.setTimeout(() => { setMinimized(true); setGenie(undefined) }, 380)
+      window.setTimeout(() => { setMinimized(true); setGenie(undefined) }, GENIE_DURATION)
     }
   }
   return (

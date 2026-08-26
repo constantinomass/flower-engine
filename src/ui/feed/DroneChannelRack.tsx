@@ -5,7 +5,7 @@ import { DroneWaveform } from './DroneWaveform'
 function DroneChannelStrip({ channel, slot, onLoad }: { channel: DroneChannel; slot: number; onLoad: () => void }) {
   const play = async () => {
     if (droneSource.playChannel(channel.id)) return
-    await controller.start(droneSource)
+    await controller.addAudioLayer(droneSource)
   }
   return <article className={`drone-channel${channel.enabled ? '' : ' muted'}`}>
     <div className="drone-channel-id">
@@ -15,6 +15,7 @@ function DroneChannelStrip({ channel, slot, onLoad }: { channel: DroneChannel; s
     <div className="drone-channel-transport" aria-label={`${channel.name} playback`}>
       <button className={channel.playing ? 'active' : ''} disabled={channel.playing} onClick={() => void play()} aria-label={`Play ${channel.name}`} title="Play this drone channel">▶</button>
       <button disabled={!channel.playing} onClick={() => droneSource.stopChannel(channel.id)} aria-label={`Stop ${channel.name}`} title="Stop this drone channel">■</button>
+      <button className={`fx-send${channel.sendToEffects ? ' active' : ''}`} onClick={() => droneSource.updateChannel(channel.id, { sendToEffects: !channel.sendToEffects })} aria-pressed={channel.sendToEffects} title={channel.sendToEffects ? 'Bypass shared drone effects' : 'Send this channel to shared effects'}>{channel.sendToEffects ? 'FX SENT' : 'SEND FX'}</button>
     </div>
     <DroneWaveform channel={channel} />
     <div className="drone-channel-controls">

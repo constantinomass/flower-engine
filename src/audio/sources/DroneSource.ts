@@ -3,7 +3,7 @@ import { hashString, mulberry32 } from '../../utils/random'
 
 const MAX_DRONES = 10
 
-export interface DroneChannel { id: string; slot: number; name: string; gain: number; rate: number; enabled: boolean; duration: number; waveform: number[]; playing: boolean }
+export interface DroneChannel { id: string; slot: number; name: string; gain: number; rate: number; enabled: boolean; sendToEffects: boolean; duration: number; waveform: number[]; playing: boolean }
 export interface DroneSnapshot { loaded: boolean; running: boolean; channels: DroneChannel[]; speed: number; loop: boolean; autoPlay: boolean; filter: number; saturation: number; delay: number; reverb: number; error?: string }
 interface DroneRuntime { buffer: AudioBuffer; source: AudioBufferSourceNode; gain: GainNode; startAt: number; offsetAtStart: number; rateAtStart: number }
 
@@ -24,6 +24,7 @@ class DroneSource implements AudioSource {
   private delayFeedback?: GainNode
   private reverbWet?: GainNode
   private saturationNode?: WaveShaperNode
+  private bypassInput?: GainNode
   private runtimes = new Map<string, DroneRuntime>()
   private armedStartAt?: number
   private armedSoloChannelId?: string
@@ -101,6 +102,7 @@ class DroneSource implements AudioSource {
     const feedback = context.createGain()
     const convolver = context.createConvolver()
     const reverbWet = context.createGain()
+    const bypass = context.createGain()
     const mix = context.createGain()
     const limiter = context.createDynamicsCompressor()
     saturation.oversample = '2x'
@@ -108,6 +110,7 @@ class DroneSource implements AudioSource {
     dry.gain.value = 0.64
     delay.delayTime.value = 0.22 + this.snapshot.delay * 0.78
     convolver.buffer = this.createImpulse(context)
+    bypass.gain.value = 0.64
     mix.gain.value = 0.74
     limiter.threshold.value = -7
     limiter.knee.value = 12
@@ -119,6 +122,7 @@ class DroneSource implements AudioSource {
     filter.connect(delay).connect(delayWet).connect(mix)
     delay.connect(feedback).connect(delay)
     filter.connect(convolver).connect(reverbWet).connect(mix)
+    bypass.connect(mix)
     mix.connect(limiter)
     this.output = limiter
     this.filterNode = filter
@@ -126,6 +130,7 @@ class DroneSource implements AudioSource {
     this.delayFeedback = feedback
     this.reverbWet = reverbWet
     this.saturationNode = saturation
+    this.bypassInput = bypass
     this.applyEffects()
     await context.resume()
     const startAt = Math.max(context.currentTime + 0.03, this.armedStartAt ?? context.currentTime + 0.1)
@@ -134,7 +139,7 @@ class DroneSource implements AudioSource {
     this.armedSoloChannelId = undefined
     this.snapshot.channels.forEach((channel) => {
       const buffer = decoded.get(channel.slot)
-      if (buffer && channel.enabled && (!soloChannelId || channel.id === soloChannelId)) this.createRuntime(channel, buffer, saturation, startAt)
+      if (buffer && channel.enabled && (!soloChannelId || channel.id === soloChannelId)) this.createRuntime(channel, buffer, startAt)
     })
     this.snapshot = { ...this.snapshot, running: this.runtimes.size > 0, error: decoded.size < this.files.size ? 'Some channels use an unsupported audio format' : undefined, channels: this.snapshot.channels.map((channel) => ({ ...channel, playing: this.runtimes.has(channel.id) })) }
     this.publish()
@@ -174,12 +179,12 @@ class DroneSource implements AudioSource {
     const playable = channel.enabled ? channel : { ...channel, enabled: true }
     if (!channel.enabled) this.snapshot = { ...this.snapshot, channels: this.snapshot.channels.map((entry) => entry.id === id ? playable : entry) }
     const buffer = this.buffers.get(channel.slot)
-    if (!this.context || !this.saturationNode || !buffer) {
+    if (!this.context || !this.saturationNode || !this.bypassInput || !buffer) {
       this.armedSoloChannelId = id
       if (!channel.enabled) this.publish()
       return false
     }
-    this.createRuntime(playable, buffer, this.saturationNode, this.context.currentTime + 0.025)
+    this.createRuntime(playable, buffer, this.context.currentTime + 0.025)
     this.snapshot = { ...this.snapshot, running: true, channels: this.snapshot.channels.map((entry) => entry.id === id ? { ...entry, enabled: true, playing: true } : entry) }
     this.publish()
     return true
@@ -197,7 +202,7 @@ class DroneSource implements AudioSource {
     this.publish()
   }
 
-  updateChannel(id: string, patch: Partial<Pick<DroneChannel, 'gain' | 'rate' | 'enabled'>>) {
+  updateChannel(id: string, patch: Partial<Pick<DroneChannel, 'gain' | 'rate' | 'enabled' | 'sendToEffects'>>) {
     const previous = this.snapshot.channels.find((channel) => channel.id === id)
     if (!previous) return
     const channel = { ...previous, ...patch, gain: patch.gain === undefined ? previous.gain : clamp(patch.gain), rate: patch.rate === undefined ? previous.rate : Math.max(0.25, Math.min(2, patch.rate)) }
@@ -212,27 +217,29 @@ class DroneSource implements AudioSource {
         runtime.rateAtStart = this.snapshot.speed * channel.rate
         runtime.source.playbackRate.setTargetAtTime(runtime.rateAtStart, this.context.currentTime, 0.035)
       }
+      if (patch.sendToEffects !== undefined) this.routeRuntime(runtime, channel)
     }
-    if (!runtime && channel.enabled && this.snapshot.running && this.context && this.saturationNode) {
+    if (!runtime && channel.enabled && this.snapshot.running && this.context && this.saturationNode && this.bypassInput) {
       const buffer = this.buffers.get(channel.slot)
       if (buffer) {
-        this.createRuntime(channel, buffer, this.saturationNode, this.context.currentTime + 0.03)
+        this.createRuntime(channel, buffer, this.context.currentTime + 0.03)
         this.snapshot = { ...this.snapshot, channels: this.snapshot.channels.map((entry) => entry.id === id ? { ...entry, playing: true } : entry) }
       }
     }
     this.publish()
   }
 
-  private createRuntime(channel: DroneChannel, buffer: AudioBuffer, destination: AudioNode, startAt: number) {
-    if (!this.context) return
+  private createRuntime(channel: DroneChannel, buffer: AudioBuffer, startAt: number) {
+    if (!this.context || !this.saturationNode || !this.bypassInput) return
     const source = this.context.createBufferSource()
     const gain = this.context.createGain()
     source.buffer = buffer
     source.loop = this.snapshot.loop
     source.playbackRate.value = this.snapshot.speed * channel.rate
     gain.gain.value = channel.gain
-    source.connect(gain).connect(destination)
+    source.connect(gain)
     const runtime: DroneRuntime = { buffer, source, gain, startAt, offsetAtStart: 0, rateAtStart: source.playbackRate.value }
+    this.routeRuntime(runtime, channel)
     this.runtimes.set(channel.id, runtime)
     source.start(startAt)
     source.onended = () => {
@@ -241,6 +248,12 @@ class DroneSource implements AudioSource {
       this.snapshot = { ...this.snapshot, running: this.runtimes.size > 0, channels: this.snapshot.channels.map((entry) => entry.id === channel.id ? { ...entry, playing: false } : entry) }
       this.publish()
     }
+  }
+
+  private routeRuntime(runtime: DroneRuntime, channel: DroneChannel) {
+    runtime.gain.disconnect()
+    const destination = channel.sendToEffects ? this.saturationNode : this.bypassInput
+    if (destination) runtime.gain.connect(destination)
   }
 
   private getPositionSeconds(runtime: DroneRuntime) {
@@ -264,12 +277,14 @@ class DroneSource implements AudioSource {
     this.runtimes.clear()
     runtimes.forEach(({ source, gain }) => { try { source.stop() } catch { /* already stopped */ }; source.disconnect(); gain.disconnect() })
     this.output?.disconnect()
+    this.bypassInput?.disconnect()
     this.output = undefined
     this.filterNode = undefined
     this.delayWet = undefined
     this.delayFeedback = undefined
     this.reverbWet = undefined
     this.saturationNode = undefined
+    this.bypassInput = undefined
     this.context = undefined
     if (this.snapshot.running || this.snapshot.channels.some((channel) => channel.playing)) {
       this.snapshot = { ...this.snapshot, running: false, channels: this.snapshot.channels.map((channel) => ({ ...channel, playing: false })) }
@@ -313,7 +328,7 @@ class DroneSource implements AudioSource {
     return impulse
   }
 
-  private createChannel(file: File, slot: number): DroneChannel { return { id: `${slot}:${file.name}:${file.size}:${file.lastModified}`, slot, name: file.name.replace(/\.[^.]+$/, ''), gain: 0.5, rate: 1, enabled: true, duration: 0, waveform: [], playing: false } }
+  private createChannel(file: File, slot: number): DroneChannel { return { id: `${slot}:${file.name}:${file.size}:${file.lastModified}`, slot, name: file.name.replace(/\.[^.]+$/, ''), gain: 0.5, rate: 1, enabled: true, sendToEffects: true, duration: 0, waveform: [], playing: false } }
   private publish() { this.listeners.forEach((listener) => listener()) }
 }
 
