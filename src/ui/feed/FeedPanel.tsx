@@ -15,16 +15,18 @@ import { plantSynthEngineSource } from '../../audio/sources/PlantSynthEngineSour
 import { usePlantSynthEngine } from '../../audio/sources/usePlantSynthEngine'
 import { isVideoFile, videoLayerEngine } from '../../video/VideoLayerEngine'
 import { RadarTempoMonitor } from './RadarTempoMonitor'
+import { AUDIO_FILE_ACCEPT, isSupportedAudioFile } from '../../audio/decoding/AudioFileDecoder'
 
 const VOICE_COUNT = 6
 const BANK_SIZE = 16
-const isAudioMedia = (file: File) => file.type.startsWith('audio/') || /\.(wav|wave|mp3|m4a|aac|aif|aiff|ogg|flac|webm)$/i.test(file.name)
+const MEDIA_FILE_ACCEPT = `${AUDIO_FILE_ACCEPT},video/*,image/gif,.mp4,.m4v,.mov,.ogv,.gif`
+const isAudioMedia = isSupportedAudioFile
 
 function VoiceSlider({ label, value, min = 0, max = 1, onChange }: { label: string; value: number; min?: number; max?: number; onChange: (value: number) => void }) {
   return <label><span>{label}</span><input aria-label={label} type="range" min={min} max={max} step="0.01" value={value} onChange={(event) => onChange(Number(event.target.value))} /><em>{value.toFixed(2)}</em></label>
 }
 
-function SampleUnit({ track, index, onLoad, onPreview, onPrevious, onNext, previewing, librarySize }: { track?: SynthPlantTrack; index: number; onLoad: () => void; onPreview: () => void; onPrevious: () => void; onNext: () => void; previewing: boolean; librarySize: number }) {
+function SampleUnit({ track, index, onLoad, onPlay, onStop, onPrevious, onNext, previewing, librarySize }: { track?: SynthPlantTrack; index: number; onLoad: () => void; onPlay: () => void; onStop: () => void; onPrevious: () => void; onNext: () => void; previewing: boolean; librarySize: number }) {
   if (!track) return <article className="sample-unit empty">
     <div className="sample-title"><b>{String(index + 1).padStart(2, '0')}</b><span>EMPTY VOICE</span><button onClick={onLoad}>LOAD</button></div>
   </article>
@@ -32,7 +34,7 @@ function SampleUnit({ track, index, onLoad, onPreview, onPrevious, onNext, previ
   return <article className={`sample-unit${track.enabled ? '' : ' muted'}`}>
     <div className="sample-title">
       <button className="voice-power" onClick={() => update({ enabled: !track.enabled })} aria-label={`${track.enabled ? 'Mute' : 'Enable'} ${track.name}`}>{track.enabled ? '●' : '○'}</button>
-      <b>{String(index + 1).padStart(2, '0')}</b><span title={track.name}>{track.name}</span><div className="sample-nav"><button disabled={librarySize < 2} onClick={onPrevious} aria-label="Previous folder sample">‹</button><button className={previewing ? 'previewing' : ''} onClick={onPreview} aria-label={`${previewing ? 'Stop' : 'Play'} sample preview`}>{previewing ? '■' : '▶'}</button><button disabled={librarySize < 2} onClick={onNext} aria-label="Next folder sample">›</button><button onClick={onLoad} aria-label="Replace sample">↥</button></div>
+      <b>{String(index + 1).padStart(2, '0')}</b><span title={track.name}>{track.name}</span><div className="sample-nav"><button disabled={librarySize < 2} onClick={onPrevious} aria-label="Previous folder sample">‹</button><button className={previewing ? 'previewing' : ''} disabled={previewing} onClick={onPlay} aria-label="Play sample preview">▶</button><button className="sample-stop" disabled={!previewing} onClick={onStop} aria-label="Stop sample preview">■</button><button disabled={librarySize < 2} onClick={onNext} aria-label="Next folder sample">›</button><button onClick={onLoad} aria-label="Replace sample">↥</button></div>
     </div>
     <div className="sample-controls">
       <VoiceSlider label="LEVEL" value={track.gain} onChange={(gain) => update({ gain })} />
@@ -216,7 +218,7 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
             {([['master', 'MASTER', 0, 1.25], ['speed', 'CLOCK MULTIPLIER', 0.5, 2], ['density', 'DENSITY', 0, 1], ['mutation', 'MUTATION', 0, 1], ['noise', 'NOISE GROWTH', 0, 1]] as const).map(([key, label, min, max]) => <label key={key}><span>{label}</span><input type="range" min={min} max={max} step="0.01" value={synth[key]} onChange={(event) => synthPlantSource.setParameter(key, Number(event.target.value))} /><em>{key === 'speed' ? `${synth[key].toFixed(2)}×` : synth[key].toFixed(2)}</em></label>)}
           </div>
           <section className="sampler-bank" aria-label="Six sample voices">
-            {slots.map((track, index) => <SampleUnit key={track?.id ?? `empty-${index}`} track={track} index={index} onLoad={() => chooseTrackFile(index)} onPreview={() => void synthPlantSource.togglePreview(index)} onPrevious={() => void cycleTrack(index, -1)} onNext={() => void cycleTrack(index, 1)} previewing={synth.previewingSlots.includes(index)} librarySize={synth.librarySize} />)}
+            {slots.map((track, index) => <SampleUnit key={track?.id ?? `empty-${index}`} track={track} index={index} onLoad={() => chooseTrackFile(index)} onPlay={() => void synthPlantSource.playPreview(index)} onStop={() => synthPlantSource.stopPreview(index)} onPrevious={() => void cycleTrack(index, -1)} onNext={() => void cycleTrack(index, 1)} previewing={synth.previewingSlots.includes(index)} librarySize={synth.librarySize} />)}
           </section>
           <section className="synth-sequencer">
             <header><span>STEP MATRIX · 1–64</span><small>FOUR 16-STEP SUB-AREAS</small></header>
@@ -248,7 +250,7 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
               </div>)}
             </div>
           </section>
-          <div className="synthplant-actions"><div><button onClick={() => synthInput.current?.click()}>LOAD / REPLACE SAMPLE SET</button><button onClick={() => folderInput.current?.click()}>LOAD SAMPLE FOLDER</button></div><span>{synth.librarySize || 0} FILES IN NAVIGATION LIBRARY · six active cages · browser-decodable audio</span></div>
+          <div className="synthplant-actions"><div><button onClick={() => synthInput.current?.click()}>LOAD / REPLACE SAMPLE SET</button><button onClick={() => folderInput.current?.click()}>LOAD SAMPLE FOLDER</button></div><span>{synth.librarySize || 0} FILES · AIFF / WAV / MP3 / M4A / AAC / OGG / OPUS / FLAC / CAF / WEBM</span></div>
           {synth.clockSource === 'ableton-midi' && !abletonMidiLink.getSnapshot().running && <p className="source-warning">Ableton Clock is armed but its transport is stopped. START automatically returns to the internal clock so the sampler remains audible.</p>}
         </div>
       ) : showDrone ? (
@@ -294,15 +296,15 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
           <button disabled>
             <span className="source-glyph">✣</span><strong>Audio Seed</strong><small>Arriving in the Seed phase</small>
           </button>
-          <input ref={input} hidden type="file" accept="audio/*" onChange={(event) => onFile(event.target.files?.[0])} />
+          <input ref={input} hidden type="file" accept={AUDIO_FILE_ACCEPT} onChange={(event) => onFile(event.target.files?.[0])} />
         </div>
         </>
       )}
-      <input ref={synthInput} hidden multiple type="file" accept="audio/*,video/*,.wav,.wave,.mp3,.m4a,.aac,.aif,.aiff,.ogg,.flac,.webm,.mp4,.m4v,.mov,.ogv" onChange={(event) => { if (event.target.files) void handleMediaFiles('synth', event.target.files); event.currentTarget.value = '' }} />
-      <input ref={trackInput} hidden type="file" accept="audio/*,video/*,.wav,.wave,.mp3,.m4a,.aac,.aif,.aiff,.ogg,.flac,.webm,.mp4,.m4v,.mov,.ogv" onChange={(event) => { const file = event.target.files?.[0]; if (file && isVideoFile(file)) videoLayerEngine.addFiles([file]); else void onTrackFile(file); event.currentTarget.value = '' }} />
-      <input ref={folderInput} hidden multiple {...{ webkitdirectory: '' }} type="file" accept="audio/*,video/*,.wav,.wave,.mp3,.m4a,.aac,.aif,.aiff,.ogg,.flac,.webm,.mp4,.m4v,.mov,.ogv" onChange={(event) => { if (event.target.files) void handleMediaFiles('synth', event.target.files); event.currentTarget.value = '' }} />
-      <input ref={droneInput} hidden multiple type="file" accept="audio/*,video/*,.wav,.wave,.mp3,.m4a,.aac,.aif,.aiff,.ogg,.flac,.webm,.mp4,.m4v,.mov,.ogv" onChange={(event) => { if (event.target.files) void handleMediaFiles('drone', event.target.files); event.currentTarget.value = '' }} />
-      <input ref={droneSlotInput} hidden type="file" accept="audio/*,video/*,.wav,.wave,.mp3,.m4a,.aac,.aif,.aiff,.ogg,.flac,.webm,.mp4,.m4v,.mov,.ogv" onChange={(event) => { const file = event.target.files?.[0]; if (file && isVideoFile(file)) videoLayerEngine.addFiles([file]); else void onDroneSlotFile(file); event.currentTarget.value = '' }} />
+      <input ref={synthInput} hidden multiple type="file" accept={MEDIA_FILE_ACCEPT} onChange={(event) => { if (event.target.files) void handleMediaFiles('synth', event.target.files); event.currentTarget.value = '' }} />
+      <input ref={trackInput} hidden type="file" accept={MEDIA_FILE_ACCEPT} onChange={(event) => { const file = event.target.files?.[0]; if (file && isVideoFile(file)) videoLayerEngine.addFiles([file]); else void onTrackFile(file); event.currentTarget.value = '' }} />
+      <input ref={folderInput} hidden multiple {...{ webkitdirectory: '' }} type="file" accept={MEDIA_FILE_ACCEPT} onChange={(event) => { if (event.target.files) void handleMediaFiles('synth', event.target.files); event.currentTarget.value = '' }} />
+      <input ref={droneInput} hidden multiple type="file" accept={MEDIA_FILE_ACCEPT} onChange={(event) => { if (event.target.files) void handleMediaFiles('drone', event.target.files); event.currentTarget.value = '' }} />
+      <input ref={droneSlotInput} hidden type="file" accept={MEDIA_FILE_ACCEPT} onChange={(event) => { const file = event.target.files?.[0]; if (file && isVideoFile(file)) videoLayerEngine.addFiles([file]); else void onDroneSlotFile(file); event.currentTarget.value = '' }} />
       <p className="privacy-note">Raw audio never leaves this device. Browser security requires an explicit choice before listening begins.</p>
     </aside>
   )

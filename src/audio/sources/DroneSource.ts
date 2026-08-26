@@ -1,5 +1,6 @@
 import type { AudioSource } from '../../types/audio'
 import { hashString, mulberry32 } from '../../utils/random'
+import { decodeAudioFile, isSupportedAudioFile } from '../decoding/AudioFileDecoder'
 
 const MAX_DRONES = 10
 
@@ -8,7 +9,7 @@ export interface DroneSnapshot { loaded: boolean; running: boolean; channels: Dr
 interface DroneRuntime { buffer: AudioBuffer; source: AudioBufferSourceNode; gain: GainNode; startAt: number; offsetAtStart: number; rateAtStart: number }
 
 const clamp = (value: number) => Math.max(0, Math.min(1, value))
-const isAudioFile = (file: File) => file.type.startsWith('audio/') || /\.(wav|wave|mp3|m4a|aac|aif|aiff|ogg|flac|webm)$/i.test(file.name)
+const isAudioFile = isSupportedAudioFile
 
 class DroneSource implements AudioSource {
   readonly id = 'plant-synth-drone-bank'
@@ -62,7 +63,7 @@ class DroneSource implements AudioSource {
     let failures = 0
     await Promise.all([...this.files].map(async ([slot, file]) => {
       if (this.buffers.has(slot)) return
-      try { this.buffers.set(slot, await decoder.decodeAudioData(await file.arrayBuffer())) } catch { failures += 1 }
+      try { this.buffers.set(slot, await decodeAudioFile(decoder, file)) } catch { failures += 1 }
     }))
     this.snapshot = { ...this.snapshot, error: failures ? `${failures} channel${failures === 1 ? '' : 's'} could not be decoded` : undefined, channels: this.snapshot.channels.map((channel) => {
       const buffer = this.buffers.get(channel.slot)
@@ -80,7 +81,7 @@ class DroneSource implements AudioSource {
     const decoded = new Map<number, AudioBuffer>()
     await Promise.all([...this.files].map(async ([slot, file]) => {
       try {
-        const buffer = this.buffers.get(slot) ?? await context.decodeAudioData(await file.arrayBuffer())
+        const buffer = this.buffers.get(slot) ?? await decodeAudioFile(context, file)
         this.buffers.set(slot, buffer)
         decoded.set(slot, buffer)
       } catch { /* retain other decodable channels */ }

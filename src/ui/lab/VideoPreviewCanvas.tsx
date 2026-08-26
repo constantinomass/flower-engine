@@ -19,10 +19,14 @@ export function SourceVideoPreview({ layerId, className = '' }: { layerId: strin
     let active = true
     const draw = () => {
       const target = canvas.current
-      const video = videoLayerEngine.getElement(layerId)
-      if (target && video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+      const media = videoLayerEngine.getMediaElement(layerId)
+      const layer = videoLayerEngine.getSnapshot().layers.find((entry) => entry.id === layerId)
+      const ready = media instanceof HTMLVideoElement ? media.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA : Boolean(media?.complete && media.naturalWidth)
+      if (target && media && ready && (layer?.mediaKind !== 'gif' || layer.playing)) {
         const context = target.getContext('2d', { alpha: false })
-        if (context) { context.fillStyle = '#020303'; context.fillRect(0, 0, target.width, target.height); drawCover(context, video, video.videoWidth, video.videoHeight, target.width, target.height) }
+        const width = media instanceof HTMLVideoElement ? media.videoWidth : media.naturalWidth
+        const height = media instanceof HTMLVideoElement ? media.videoHeight : media.naturalHeight
+        if (context) { context.fillStyle = '#020303'; context.fillRect(0, 0, target.width, target.height); drawCover(context, media, width, height, target.width, target.height) }
       }
       if (active) timer = window.setTimeout(draw, PREVIEW_INTERVAL)
     }

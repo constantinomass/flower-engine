@@ -3,7 +3,7 @@
 Video is a transient visual input, not plant nutrition and not permanent morphology. It follows the same separation principles as the audio path:
 
 ```text
-File drop / file picker
+Video/GIF drop / file picker
         ↓
 VideoLayerEngine
 native decoding · transport · loop · phase sync
@@ -22,6 +22,7 @@ admin preview · clean producer window
 ## Performance contract
 
 - Native `HTMLVideoElement` performs hardware-supported browser decoding.
+- Animated GIF layers use the browser image decoder and a single refreshable GPU texture, not a video decoder.
 - A maximum of four layers bounds decoder and GPU texture pressure.
 - Video frame time never enters React state.
 - Three `VideoTexture` parameters are updated by the browser/Three.js path.
@@ -47,6 +48,8 @@ Imported files remain local. Raw video is neither persisted nor uploaded.
 The LAB is the admin pre/mix console. It shows a small preview for every source, a larger active-source monitor, and a preview of the final Program canvas. The producer output opens as a clean resizable window containing only the final Audio Plant render. It can be moved to an HDMI-connected display or a USB capture-device display and switched to fullscreen. Browser security does not permit selecting physical display hardware directly, so routing to that display remains an operating-system action.
 
 `MERGED LAYERS` and `SINGLE LAYER` select what reaches both the final scene and Program output. The admin source monitors remain separate so an operator can inspect material before taking it to the final composition.
+
+GIFs share the same visibility, blend, opacity, audio-reactivity, shader-process and output-routing controls as video. Play/stop freezes GPU and preview refresh; GIF frame rate itself remains the timing encoded in the file.
 
 ## Plant mini-screens
 

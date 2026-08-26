@@ -65,16 +65,17 @@ export function VideoLayerCompositor({ controller }: { controller: AudioPlantCon
 
 function VideoSurface({ layer, processes, index, controller }: { layer: VideoLayerState; processes: VideoProcessSettings; index: number; controller: AudioPlantController }) {
   const mesh = useRef<THREE.Mesh>(null)
-  const video = videoLayerEngine.getElement(layer.id)
+  const media = videoLayerEngine.getMediaElement(layer.id)
   const texture = useMemo(() => {
-    if (!video) return undefined
-    const value = new THREE.VideoTexture(video)
+    if (!media) return undefined
+    const value = media instanceof HTMLVideoElement ? new THREE.VideoTexture(media) : new THREE.Texture(media)
     value.colorSpace = THREE.SRGBColorSpace
     value.minFilter = THREE.LinearFilter
     value.magFilter = THREE.LinearFilter
     value.generateMipmaps = false
+    value.needsUpdate = true
     return value
-  }, [video])
+  }, [media])
   const material = useMemo(() => texture ? new THREE.ShaderMaterial({
     uniforms: {
       uVideo: { value: texture }, uTime: { value: 0 }, uAudio: { value: 0 }, uPulse: { value: 0 }, uOpacity: { value: layer.opacity }, uReactivity: { value: layer.reactivity },
@@ -111,6 +112,7 @@ function VideoSurface({ layer, processes, index, controller }: { layer: VideoLay
     material.uniforms.uTime.value = clock.elapsedTime
     material.uniforms.uAudio.value = reactive.luminosity
     material.uniforms.uPulse.value = reactive.pulse
+    if (layer.mediaKind === 'gif' && layer.playing && texture) texture.needsUpdate = true
     const expansion = 1 + reactive.displacement * layer.reactivity * 0.025
     mesh.current.scale.set(9 * expansion, 4.8 * expansion, 1)
   })

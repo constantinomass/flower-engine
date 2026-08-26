@@ -260,16 +260,18 @@ function PlantMiniScreens({ wings, controller, plant }: { wings: Wing[]; control
   const radialTarget = useMemo(() => new THREE.Vector3(), [])
   const settings = snapshot.plantScreens
   const chosenVideoId = settings.videoLayerId ?? snapshot.activeLayerId
+  const chosenVideoLayer = snapshot.layers.find((layer) => layer.id === chosenVideoId)
+  const chosenMedia = chosenVideoId ? videoLayerEngine.getMediaElement(chosenVideoId) : undefined
   const chosenImage = snapshot.screenImages.find((image) => image.id === settings.imageId)
   const sourceKey = settings.content === 'video' ? chosenVideoId : settings.content === 'image' ? chosenImage?.id : settings.content
   const texture = useMemo(() => {
     if (settings.content === 'video' && chosenVideoId) {
-      const element = videoLayerEngine.getElement(chosenVideoId)
-      if (!element) return undefined
-      const next = new THREE.VideoTexture(element)
+      if (!chosenMedia) return undefined
+      const next = chosenMedia instanceof HTMLVideoElement ? new THREE.VideoTexture(chosenMedia) : new THREE.Texture(chosenMedia)
       next.colorSpace = THREE.SRGBColorSpace
       next.minFilter = THREE.LinearFilter
       next.magFilter = THREE.LinearFilter
+      next.needsUpdate = true
       return next
     }
     if (settings.content === 'image' && chosenImage) {
@@ -279,7 +281,7 @@ function PlantMiniScreens({ wings, controller, plant }: { wings: Wing[]; control
       return next
     }
     return undefined
-  }, [chosenImage, chosenVideoId, settings.content, sourceKey])
+  }, [chosenImage, chosenMedia, chosenVideoId, settings.content, sourceKey])
   const material = useMemo<THREE.Material>(() => texture
     ? new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide, toneMapped: false })
     : new THREE.ShaderMaterial({ vertexShader: screenVertexShader, fragmentShader: screenFragmentShader, side: THREE.DoubleSide, transparent: true, uniforms: { uTime: { value: 0 }, uEnergy: { value: 0 }, uPulse: { value: 0 }, uMode: { value: settings.content === 'data' ? 1 : 0 } } }), [settings.content, texture])
@@ -290,6 +292,7 @@ function PlantMiniScreens({ wings, controller, plant }: { wings: Wing[]; control
     if (!mesh.current) return
     const reactive = controller.getReactive()
     const audio = controller.getAudioFrame()
+    if (chosenMedia instanceof HTMLImageElement && chosenVideoLayer?.playing && texture) texture.needsUpdate = true
     if (material instanceof THREE.ShaderMaterial) {
       material.uniforms.uTime.value = clock.elapsedTime
       material.uniforms.uEnergy.value = settings.content === 'data'

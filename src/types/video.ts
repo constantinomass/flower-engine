@@ -6,6 +6,7 @@ export interface VideoLayerState {
   id: string
   name: string
   src: string
+  mediaKind: 'video' | 'gif'
   duration: number
   playing: boolean
   visible: boolean

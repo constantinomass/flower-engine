@@ -26,10 +26,10 @@ export function VideoLabSection() {
     </div>
     <div className="program-output-actions"><button className={output.programOpen ? 'active' : ''} disabled={!output.canvasReady} onClick={() => void (output.programOpen ? videoOutputRouter.closeProgram() : videoOutputRouter.openProgram())}>{output.programOpen ? '■ CLOSE PRODUCER OUTPUT' : '↗ OPEN PRODUCER OUTPUT'}</button><small>Move the clean window to an HDMI/USB display or capture interface · double-click for fullscreen</small></div>
     <div className={`video-drop-zone${dragging ? ' dragging' : ''}`} onDragEnter={(event) => { event.preventDefault(); setDragging(true) }} onDragOver={(event) => event.preventDefault()} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false) }} onDrop={drop}>
-      <strong>{dragging ? 'RELEASE VIDEO LAYERS' : 'DROP VIDEO · MAX 4 LAYERS'}</strong>
-      <small>MP4 · MOV · WEBM · OGV · decoded locally</small>
-      <button onClick={() => input.current?.click()}>ADD VIDEO</button>
-      <input ref={input} hidden multiple type="file" accept="video/*,.mp4,.m4v,.mov,.webm,.ogv" onChange={(event) => { if (event.target.files) addFiles(event.target.files); event.target.value = '' }} />
+      <strong>{dragging ? 'RELEASE VISUAL LAYERS' : 'DROP VIDEO / GIF · MAX 4 LAYERS'}</strong>
+      <small>MP4 · MOV · WEBM · OGV · GIF · decoded locally</small>
+      <button onClick={() => input.current?.click()}>ADD VISUAL</button>
+      <input ref={input} hidden multiple type="file" accept="video/*,image/gif,.mp4,.m4v,.mov,.webm,.ogv,.gif" onChange={(event) => { if (event.target.files) addFiles(event.target.files); event.target.value = '' }} />
     </div>
     <div className="video-master-transport">
       <button onClick={() => void videoLayerEngine.playAll()} disabled={!snapshot.layers.length}>▶ ALL</button>
@@ -44,12 +44,12 @@ export function VideoLabSection() {
     <div className="video-layer-list">
       {snapshot.layers.map((layer, index) => <article key={layer.id} className={`${snapshot.activeLayerId === layer.id ? 'active ' : ''}${layer.playing ? 'playing' : ''}`} onClick={() => videoLayerEngine.setActiveLayer(layer.id)}>
         <SourceVideoPreview layerId={layer.id} className="video-layer-thumbnail" />
-        <header><i /><b>{String(index + 1).padStart(2, '0')}</b><strong title={layer.name}>{layer.name}</strong><small>{layer.duration ? `${layer.duration.toFixed(1)}s` : 'LOADING'}</small></header>
+        <header><i /><b>{String(index + 1).padStart(2, '0')}</b><strong title={layer.name}>{layer.name}</strong><small>{layer.mediaKind === 'gif' ? 'GIF LOOP' : layer.duration ? `${layer.duration.toFixed(1)}s` : 'LOADING'}</small></header>
         <div className="video-layer-actions"><button onClick={(event) => { event.stopPropagation(); void videoLayerEngine.playLayer(layer.id) }} disabled={layer.playing}>▶</button><button onClick={(event) => { event.stopPropagation(); videoLayerEngine.pauseLayer(layer.id) }} disabled={!layer.playing}>Ⅱ</button><button className={layer.visible ? 'active' : ''} onClick={(event) => { event.stopPropagation(); videoLayerEngine.updateLayer(layer.id, { visible: !layer.visible }) }}>{layer.visible ? 'VISIBLE' : 'HIDDEN'}</button><button onClick={(event) => { event.stopPropagation(); videoLayerEngine.removeLayer(layer.id) }}>×</button></div>
         <label><span>BLEND</span><select value={layer.blendMode} onClick={(event) => event.stopPropagation()} onChange={(event) => videoLayerEngine.updateLayer(layer.id, { blendMode: event.target.value as 'normal' | 'screen' | 'add' })}><option value="normal">NORMAL</option><option value="screen">SCREEN</option><option value="add">ADD</option></select></label>
         <label><span>OPACITY</span><input type="range" min="0" max="1" step="0.01" value={layer.opacity} onChange={(event) => videoLayerEngine.updateLayer(layer.id, { opacity: Number(event.target.value) })} /><em>{layer.opacity.toFixed(2)}</em></label>
         <label><span>AUDIO REACTIVE</span><input type="range" min="0" max="2" step="0.01" value={layer.reactivity} onChange={(event) => videoLayerEngine.updateLayer(layer.id, { reactivity: Number(event.target.value) })} /><em>{layer.reactivity.toFixed(2)}</em></label>
-        <label><span>RATE</span><input type="range" min="0.25" max="2" step="0.01" value={layer.playbackRate} onChange={(event) => videoLayerEngine.updateLayer(layer.id, { playbackRate: Number(event.target.value) })} /><em>{layer.playbackRate.toFixed(2)}×</em></label>
+        <label><span>RATE</span><input type="range" min="0.25" max="2" step="0.01" value={layer.playbackRate} disabled={layer.mediaKind === 'gif'} onChange={(event) => videoLayerEngine.updateLayer(layer.id, { playbackRate: Number(event.target.value) })} /><em>{layer.mediaKind === 'gif' ? 'NATIVE' : `${layer.playbackRate.toFixed(2)}×`}</em></label>
       </article>)}
       {!snapshot.layers.length && <small className="empty-presets">Video layers are temporary, local, and separate from permanent plant biology.</small>}
     </div>

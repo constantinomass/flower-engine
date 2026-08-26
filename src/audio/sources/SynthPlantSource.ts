@@ -1,5 +1,6 @@
 import type { AudioSource } from '../../types/audio'
 import { hashString, mulberry32 } from '../../utils/random'
+import { decodeAudioFile, isSupportedAudioFile } from '../decoding/AudioFileDecoder'
 
 const STEP_COUNT = 64
 const MAX_SAMPLES = 6
@@ -55,7 +56,7 @@ export class SynthPlantSource implements AudioSource {
   private preparedBuffers = new Map<number, AudioBuffer>()
   private armedStartAt?: number
   private library: File[] = []
-  private previews = new Map<number, { audio: HTMLAudioElement; url: string }>()
+  private previews = new Map<number, { context: AudioContext; source: AudioBufferSourceNode; gain: GainNode }>()
   private output?: GainNode
   private limiter?: DynamicsCompressorNode
   private reverbInput?: GainNode
@@ -115,27 +116,38 @@ export class SynthPlantSource implements AudioSource {
     return this.loadSlot(this.library[nextIndex], slot)
   }
 
-  async togglePreview(slot: number): Promise<void> {
-    if (this.previews.has(slot)) { this.stopPreview(slot); return }
+  async playPreview(slot: number): Promise<void> {
+    if (this.previews.has(slot)) return
     const file = this.files.get(slot)
     if (!file) return
-    const url = URL.createObjectURL(file)
-    const audio = new Audio(url)
-    audio.volume = 0.78
-    const cleanup = () => this.stopPreview(slot)
-    audio.onended = cleanup
-    audio.onerror = cleanup
-    this.previews.set(slot, { audio, url })
-    this.snapshot = { ...this.snapshot, previewingSlots: [...this.previews.keys()] }
-    this.publish()
-    try { await audio.play() } catch { cleanup() }
+    const context = new AudioContext({ latencyHint: 'interactive' })
+    try {
+      const buffer = this.preparedBuffers.get(slot) ?? await decodeAudioFile(context, file)
+      this.preparedBuffers.set(slot, buffer)
+      const source = context.createBufferSource()
+      const gain = context.createGain()
+      source.buffer = buffer
+      gain.gain.value = 0.78
+      source.connect(gain).connect(context.destination)
+      source.onended = () => this.stopPreview(slot)
+      this.previews.set(slot, { context, source, gain })
+      this.snapshot = { ...this.snapshot, previewingSlots: [...this.previews.keys()] }
+      this.publish()
+      await context.resume()
+      source.start()
+    } catch {
+      await context.close()
+      this.stopPreview(slot)
+    }
   }
+
+  async togglePreview(slot: number): Promise<void> { if (this.previews.has(slot)) this.stopPreview(slot); else await this.playPreview(slot) }
 
   async prepare(context: AudioContext): Promise<void> {
     await Promise.all(this.snapshot.tracks.map(async (track) => {
       if (this.preparedBuffers.has(track.slot)) return
       const file = this.files.get(track.slot)
-      if (file) this.preparedBuffers.set(track.slot, await context.decodeAudioData(await file.arrayBuffer()))
+      if (file) this.preparedBuffers.set(track.slot, await decodeAudioFile(context, file))
     }))
   }
 
@@ -265,13 +277,14 @@ export class SynthPlantSource implements AudioSource {
     }
   }
 
-  private stopPreview(slot: number) {
+  stopPreview(slot: number) {
     const preview = this.previews.get(slot)
     if (!preview) return
-    preview.audio.onended = null
-    preview.audio.onerror = null
-    preview.audio.pause()
-    URL.revokeObjectURL(preview.url)
+    preview.source.onended = null
+    try { preview.source.stop() } catch { /* already stopped */ }
+    preview.source.disconnect()
+    preview.gain.disconnect()
+    void preview.context.close()
     this.previews.delete(slot)
     this.snapshot = { ...this.snapshot, previewingSlots: [...this.previews.keys()] }
     this.publish()
@@ -500,7 +513,7 @@ export class SynthPlantSource implements AudioSource {
   }
 
   private publish() { this.listeners.forEach((listener) => listener()) }
-  private isAudioFile(file: File) { return file.type.startsWith('audio/') || /\.(wav|wave|mp3|m4a|aac|aif|aiff|ogg|flac|webm)$/i.test(file.name) }
+  private isAudioFile(file: File) { return isSupportedAudioFile(file) }
   private sameFile(a: File, b: File) { return a.name === b.name && a.size === b.size && a.lastModified === b.lastModified }
 
   private createTrack(file: File, slot: number, random: () => number): SynthPlantTrack {
