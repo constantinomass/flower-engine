@@ -35,7 +35,11 @@ admin preview · clean producer window
 
 ## Synchronization and composition
 
-Synchronized mode aligns playing layers to the first playing layer using duration-wrapped media time. Free mode leaves each transport independent. `MERGED LAYERS` renders every visible layer using Normal, Screen, or Add blending. `SINGLE LAYER` renders only the selected layer without deleting the others.
+Synchronized mode aligns playing layers to the first playing layer using duration-wrapped media time. Free mode leaves each transport independent. `MERGED LAYERS` renders every visible layer using its selected GPU blend mode. `SINGLE LAYER` renders only the selected layer without deleting the others.
+
+The LAB layer stack follows image-editor ordering: the visually highest layer appears at the top of the list, arrow controls change stacking order, and an eye control changes visibility without stopping or deleting media. Supported GPU blend modes are Normal, Multiply, Screen, Linear Dodge/Add, Subtract, Darken, Lighten, and Exclusion.
+
+Each layer row hosts its existing native video/image element, so its media box runs at source cadence without creating a second decoder. The selected-source and admin Program monitors mirror at 24 and 20 FPS respectively; the external producer output remains a 60 FPS capture of the final Three canvas. Video surfaces are camera-following background planes, so orbiting or zooming the plant cannot leave Program playback outside the camera view.
 
 ## Audio reactivity
 

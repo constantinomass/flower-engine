@@ -1,4 +1,4 @@
-export type VideoBlendMode = 'normal' | 'screen' | 'add'
+export type VideoBlendMode = 'normal' | 'multiply' | 'screen' | 'add' | 'subtract' | 'darken' | 'lighten' | 'exclusion'
 export type VideoCompositeMode = 'merged' | 'single'
 export type PlantScreenContent = 'video' | 'image' | 'audio' | 'data'
 

@@ -2,7 +2,8 @@ import { useEffect, useRef } from 'react'
 import { videoLayerEngine } from '../../video/VideoLayerEngine'
 import { videoOutputRouter } from '../../video/VideoOutputRouter'
 
-const PREVIEW_INTERVAL = 1000 / 10
+const SOURCE_PREVIEW_INTERVAL = 1000 / 24
+const PROGRAM_PREVIEW_INTERVAL = 1000 / 20
 
 function drawCover(context: CanvasRenderingContext2D, source: CanvasImageSource, sourceWidth: number, sourceHeight: number, width: number, height: number) {
   if (!sourceWidth || !sourceHeight) return
@@ -28,12 +29,26 @@ export function SourceVideoPreview({ layerId, className = '' }: { layerId: strin
         const height = media instanceof HTMLVideoElement ? media.videoHeight : media.naturalHeight
         if (context) { context.fillStyle = '#020303'; context.fillRect(0, 0, target.width, target.height); drawCover(context, media, width, height, target.width, target.height) }
       }
-      if (active) timer = window.setTimeout(draw, PREVIEW_INTERVAL)
+      if (active) timer = window.setTimeout(draw, SOURCE_PREVIEW_INTERVAL)
     }
     draw()
     return () => { active = false; window.clearTimeout(timer) }
   }, [layerId])
   return <canvas ref={canvas} className={className} width="240" height="135" />
+}
+
+export function LayerMediaBox({ layerId }: { layerId: string }) {
+  const host = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const target = host.current
+    const media = videoLayerEngine.getMediaElement(layerId)
+    if (!target || !media) return
+    media.className = 'video-layer-native-media'
+    media.setAttribute('aria-hidden', 'true')
+    target.append(media)
+    return () => { if (media.parentElement === target) target.removeChild(media) }
+  }, [layerId])
+  return <div ref={host} className="video-layer-media-box" />
 }
 
 export function ProgramPreviewCanvas() {
@@ -48,7 +63,7 @@ export function ProgramPreviewCanvas() {
         const context = target.getContext('2d', { alpha: false })
         if (context) { context.fillStyle = '#000'; context.fillRect(0, 0, target.width, target.height); drawCover(context, source, source.width, source.height, target.width, target.height) }
       }
-      if (active) timer = window.setTimeout(draw, PREVIEW_INTERVAL)
+      if (active) timer = window.setTimeout(draw, PROGRAM_PREVIEW_INTERVAL)
     }
     draw()
     return () => { active = false; window.clearTimeout(timer) }

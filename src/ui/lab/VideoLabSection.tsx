@@ -3,11 +3,16 @@ import { videoLayerEngine } from '../../video/VideoLayerEngine'
 import { useVideoLayers } from '../../video/useVideoLayers'
 import { videoOutputRouter } from '../../video/VideoOutputRouter'
 import { useVideoOutput } from '../../video/useVideoOutput'
-import { ProgramPreviewCanvas, SourceVideoPreview } from './VideoPreviewCanvas'
+import { LayerMediaBox, ProgramPreviewCanvas, SourceVideoPreview } from './VideoPreviewCanvas'
+import type { VideoBlendMode } from '../../types/video'
 
 const processControls = [
   ['distortion', 'Flow distortion'], ['chromaticShift', 'Chromatic split'], ['scanlines', 'Signal lines'], ['kaleidoscope', 'Kaleidoscope'], ['posterize', 'Posterize'],
 ] as const
+
+function EyeIcon({ open }: { open: boolean }) {
+  return <svg viewBox="0 0 24 16" aria-hidden="true"><path d="M1.5 8S5.3 2.2 12 2.2 22.5 8 22.5 8 18.7 13.8 12 13.8 1.5 8 1.5 8Z" /><circle cx="12" cy="8" r="2.8" />{!open && <path className="eye-slash" d="M3 1.5 21 14.5" />}</svg>
+}
 
 export function VideoLabSection() {
   const snapshot = useVideoLayers()
@@ -18,6 +23,7 @@ export function VideoLabSection() {
   const addFiles = (files: FileList | File[]) => videoLayerEngine.addFiles(Array.from(files))
   const drop = (event: DragEvent<HTMLElement>) => { event.preventDefault(); setDragging(false); addFiles(event.dataTransfer.files) }
   const activeLayer = snapshot.layers.find((layer) => layer.id === snapshot.activeLayerId)
+  const displayLayers = [...snapshot.layers].reverse()
   return <section className="lab-section video-lab-section">
     <p className="eyebrow">VIDEO LAB · GPU COMPOSITOR</p>
     <div className="video-output-console">
@@ -42,15 +48,17 @@ export function VideoLabSection() {
       <label className="video-switch"><input type="checkbox" checked={snapshot.loop} onChange={(event) => videoLayerEngine.setLoop(event.target.checked)} /><i /><span>LOOP</span></label>
     </div>
     <div className="video-layer-list">
-      {snapshot.layers.map((layer, index) => <article key={layer.id} className={`${snapshot.activeLayerId === layer.id ? 'active ' : ''}${layer.playing ? 'playing' : ''}`} onClick={() => videoLayerEngine.setActiveLayer(layer.id)}>
-        <SourceVideoPreview layerId={layer.id} className="video-layer-thumbnail" />
-        <header><i /><b>{String(index + 1).padStart(2, '0')}</b><strong title={layer.name}>{layer.name}</strong><small>{layer.mediaKind === 'gif' ? 'GIF LOOP' : layer.duration ? `${layer.duration.toFixed(1)}s` : 'LOADING'}</small></header>
-        <div className="video-layer-actions"><button onClick={(event) => { event.stopPropagation(); void videoLayerEngine.playLayer(layer.id) }} disabled={layer.playing}>▶</button><button onClick={(event) => { event.stopPropagation(); videoLayerEngine.pauseLayer(layer.id) }} disabled={!layer.playing}>Ⅱ</button><button className={layer.visible ? 'active' : ''} onClick={(event) => { event.stopPropagation(); videoLayerEngine.updateLayer(layer.id, { visible: !layer.visible }) }}>{layer.visible ? 'VISIBLE' : 'HIDDEN'}</button><button onClick={(event) => { event.stopPropagation(); videoLayerEngine.removeLayer(layer.id) }}>×</button></div>
-        <label><span>BLEND</span><select value={layer.blendMode} onClick={(event) => event.stopPropagation()} onChange={(event) => videoLayerEngine.updateLayer(layer.id, { blendMode: event.target.value as 'normal' | 'screen' | 'add' })}><option value="normal">NORMAL</option><option value="screen">SCREEN</option><option value="add">ADD</option></select></label>
+      {displayLayers.map((layer, index) => {
+        const stackIndex = snapshot.layers.findIndex((entry) => entry.id === layer.id)
+        return <article key={layer.id} className={`${snapshot.activeLayerId === layer.id ? 'active ' : ''}${layer.playing ? 'playing ' : ''}${layer.visible ? '' : 'layer-hidden'}`} onClick={() => videoLayerEngine.setActiveLayer(layer.id)}>
+        <LayerMediaBox layerId={layer.id} />
+        <header><i /><b>{String(displayLayers.length - index).padStart(2, '0')}</b><strong title={layer.name}>{layer.name}</strong><small>{layer.mediaKind === 'gif' ? 'GIF LOOP' : layer.duration ? `${layer.duration.toFixed(1)}s` : 'LOADING'}</small></header>
+        <div className="video-layer-actions"><button title="Play layer" onClick={(event) => { event.stopPropagation(); void videoLayerEngine.playLayer(layer.id) }} disabled={layer.playing}>▶</button><button title="Pause layer" onClick={(event) => { event.stopPropagation(); videoLayerEngine.pauseLayer(layer.id) }} disabled={!layer.playing}>Ⅱ</button><button className={`layer-eye${layer.visible ? ' active' : ''}`} title={layer.visible ? 'Hide layer' : 'Show layer'} aria-label={layer.visible ? 'Hide layer' : 'Show layer'} onClick={(event) => { event.stopPropagation(); videoLayerEngine.updateLayer(layer.id, { visible: !layer.visible }) }}><EyeIcon open={layer.visible} /></button><button title="Move layer up" disabled={stackIndex === snapshot.layers.length - 1} onClick={(event) => { event.stopPropagation(); videoLayerEngine.moveLayer(layer.id, 'up') }}>↑</button><button title="Move layer down" disabled={stackIndex === 0} onClick={(event) => { event.stopPropagation(); videoLayerEngine.moveLayer(layer.id, 'down') }}>↓</button><button title="Delete layer" onClick={(event) => { event.stopPropagation(); videoLayerEngine.removeLayer(layer.id) }}>×</button></div>
+        <label><span>BLEND MODE</span><select value={layer.blendMode} onClick={(event) => event.stopPropagation()} onChange={(event) => videoLayerEngine.updateLayer(layer.id, { blendMode: event.target.value as VideoBlendMode })}><option value="normal">NORMAL</option><option value="multiply">MULTIPLY</option><option value="screen">SCREEN</option><option value="add">LINEAR DODGE / ADD</option><option value="subtract">SUBTRACT</option><option value="darken">DARKEN</option><option value="lighten">LIGHTEN</option><option value="exclusion">EXCLUSION</option></select></label>
         <label><span>OPACITY</span><input type="range" min="0" max="1" step="0.01" value={layer.opacity} onChange={(event) => videoLayerEngine.updateLayer(layer.id, { opacity: Number(event.target.value) })} /><em>{layer.opacity.toFixed(2)}</em></label>
         <label><span>AUDIO REACTIVE</span><input type="range" min="0" max="2" step="0.01" value={layer.reactivity} onChange={(event) => videoLayerEngine.updateLayer(layer.id, { reactivity: Number(event.target.value) })} /><em>{layer.reactivity.toFixed(2)}</em></label>
         <label><span>RATE</span><input type="range" min="0.25" max="2" step="0.01" value={layer.playbackRate} disabled={layer.mediaKind === 'gif'} onChange={(event) => videoLayerEngine.updateLayer(layer.id, { playbackRate: Number(event.target.value) })} /><em>{layer.mediaKind === 'gif' ? 'NATIVE' : `${layer.playbackRate.toFixed(2)}×`}</em></label>
-      </article>)}
+      </article>})}
       {!snapshot.layers.length && <small className="empty-presets">Video layers are temporary, local, and separate from permanent plant biology.</small>}
     </div>
     <div className="plant-screen-controls">

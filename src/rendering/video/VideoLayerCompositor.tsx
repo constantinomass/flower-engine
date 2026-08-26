@@ -55,6 +55,17 @@ void main() {
   gl_FragColor = vec4(colour, clamp(reactiveAlpha, 0.0, 1.0));
 }`
 
+function blendConfiguration(mode: VideoLayerState['blendMode']): Partial<THREE.ShaderMaterialParameters> {
+  if (mode === 'add') return { blending: THREE.AdditiveBlending }
+  if (mode === 'multiply') return { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor }
+  if (mode === 'screen') return { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcColorFactor }
+  if (mode === 'subtract') return { blending: THREE.CustomBlending, blendEquation: THREE.ReverseSubtractEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }
+  if (mode === 'darken') return { blending: THREE.CustomBlending, blendEquation: THREE.MinEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }
+  if (mode === 'lighten') return { blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }
+  if (mode === 'exclusion') return { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneMinusDstColorFactor, blendDst: THREE.OneMinusSrcColorFactor }
+  return { blending: THREE.NormalBlending }
+}
+
 export function VideoLayerCompositor({ controller }: { controller: AudioPlantController }) {
   const snapshot = useVideoLayers()
   const visible = snapshot.layers.filter((layer) => layer.visible && (snapshot.compositeMode === 'merged' || layer.id === snapshot.activeLayerId))
@@ -65,6 +76,7 @@ export function VideoLayerCompositor({ controller }: { controller: AudioPlantCon
 
 function VideoSurface({ layer, processes, index, controller }: { layer: VideoLayerState; processes: VideoProcessSettings; index: number; controller: AudioPlantController }) {
   const mesh = useRef<THREE.Mesh>(null)
+  const cameraDirection = useMemo(() => new THREE.Vector3(), [])
   const media = videoLayerEngine.getMediaElement(layer.id)
   const texture = useMemo(() => {
     if (!media) return undefined
@@ -87,10 +99,7 @@ function VideoSurface({ layer, processes, index, controller }: { layer: VideoLay
     depthWrite: false,
     depthTest: true,
     toneMapped: false,
-    blending: layer.blendMode === 'add' ? THREE.AdditiveBlending : layer.blendMode === 'screen' ? THREE.CustomBlending : THREE.NormalBlending,
-    blendEquation: layer.blendMode === 'screen' ? THREE.AddEquation : undefined,
-    blendSrc: layer.blendMode === 'screen' ? THREE.OneFactor : undefined,
-    blendDst: layer.blendMode === 'screen' ? THREE.OneMinusSrcColorFactor : undefined,
+    ...blendConfiguration(layer.blendMode),
   }) : undefined, [texture, layer.blendMode])
 
   useEffect(() => () => texture?.dispose(), [texture])
@@ -106,7 +115,7 @@ function VideoSurface({ layer, processes, index, controller }: { layer: VideoLay
     material.uniforms.uPosterize.value = processes.posterize
   }, [material, layer.opacity, layer.reactivity, processes])
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock, camera, size }) => {
     if (!material || !mesh.current) return
     const reactive = controller.getReactive()
     material.uniforms.uTime.value = clock.elapsedTime
@@ -114,11 +123,17 @@ function VideoSurface({ layer, processes, index, controller }: { layer: VideoLay
     material.uniforms.uPulse.value = reactive.pulse
     if (layer.mediaKind === 'gif' && layer.playing && texture) texture.needsUpdate = true
     const expansion = 1 + reactive.displacement * layer.reactivity * 0.025
-    mesh.current.scale.set(9 * expansion, 4.8 * expansion, 1)
+    const distance = 12 - index * 0.002
+    camera.getWorldDirection(cameraDirection)
+    mesh.current.position.copy(camera.position).addScaledVector(cameraDirection, distance)
+    mesh.current.quaternion.copy(camera.quaternion)
+    const perspective = camera as THREE.PerspectiveCamera
+    const height = 2 * Math.tan(THREE.MathUtils.degToRad(perspective.fov) * 0.5) * distance / perspective.zoom
+    mesh.current.scale.set(height * (size.width / Math.max(1, size.height)) * expansion, height * expansion, 1)
   })
 
   if (!material) return null
-  return <mesh ref={mesh} position={[0, 0.25, -4.15 + index * 0.012]} scale={[9, 4.8, 1]} renderOrder={-20 + index} frustumCulled={false}>
+  return <mesh ref={mesh} renderOrder={-100 + index} frustumCulled={false}>
     <planeGeometry args={[1, 1]} />
     <primitive object={material} attach="material" />
   </mesh>

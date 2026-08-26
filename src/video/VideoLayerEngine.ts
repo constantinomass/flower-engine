@@ -22,6 +22,7 @@ type VideoRuntime = NativeVideoRuntime | GifRuntime
 
 class VideoLayerEngine {
   private runtimes = new Map<string, VideoRuntime>()
+  private desiredPlaying = new Set<string>()
   private listeners = new Set<() => void>()
   private syncTimer?: number
   private snapshot: VideoEngineSnapshot = { layers: [], compositeMode: 'merged', synchronized: true, loop: true, processes: { ...defaultVideoProcesses }, screenImages: [], plantScreens: { ...defaultPlantScreens } }
@@ -58,11 +59,14 @@ class VideoLayerEngine {
     const runtime = this.runtimes.get(id)
     const layer = this.snapshot.layers.find((entry) => entry.id === id)
     if (!runtime || !layer) return
+    this.desiredPlaying.add(id)
     if (runtime.kind === 'gif') { this.patchLayer(id, { playing: true }); return }
     runtime.element.loop = this.snapshot.loop
     runtime.element.playbackRate = layer.playbackRate
     if (this.snapshot.synchronized) this.alignElement(runtime.element, id)
     try {
+      await this.waitUntilPlayable(runtime.element)
+      if (!this.desiredPlaying.has(id)) return
       await runtime.element.play()
       this.patchLayer(id, { playing: true })
       this.runSyncClock()
@@ -70,6 +74,7 @@ class VideoLayerEngine {
   }
 
   pauseLayer(id: string): void {
+    this.desiredPlaying.delete(id)
     const runtime = this.runtimes.get(id)
     if (runtime?.kind === 'video') runtime.element.pause()
     this.patchLayer(id, { playing: false })
@@ -81,7 +86,7 @@ class VideoLayerEngine {
 
   removeLayer(id: string): void {
     const runtime = this.runtimes.get(id)
-    if (runtime) { this.releaseRuntime(runtime); this.runtimes.delete(id) }
+    if (runtime) { this.desiredPlaying.delete(id); this.releaseRuntime(runtime); this.runtimes.delete(id) }
     const layers = this.snapshot.layers.filter((layer) => layer.id !== id)
     this.snapshot = { ...this.snapshot, layers, activeLayerId: this.snapshot.activeLayerId === id ? layers[0]?.id : this.snapshot.activeLayerId }
     this.publish()
@@ -93,6 +98,7 @@ class VideoLayerEngine {
     this.stopSyncClock()
     this.runtimes.forEach((runtime) => this.releaseRuntime(runtime))
     this.runtimes.clear()
+    this.desiredPlaying.clear()
     this.snapshot.screenImages.forEach((image) => URL.revokeObjectURL(image.src))
     this.snapshot = { layers: [], compositeMode: 'merged', synchronized: true, loop: true, processes: { ...defaultVideoProcesses }, screenImages: [], plantScreens: { ...defaultPlantScreens } }
   }
@@ -104,6 +110,16 @@ class VideoLayerEngine {
   setProcesses(processes: Partial<VideoProcessSettings>): void { this.snapshot = { ...this.snapshot, processes: { ...this.snapshot.processes, ...processes } }; this.publish() }
   setPlantScreens(patch: Partial<PlantScreenSettings>): void {
     this.snapshot = { ...this.snapshot, plantScreens: { ...this.snapshot.plantScreens, ...patch, count: patch.count === undefined ? this.snapshot.plantScreens.count : Math.max(1, Math.min(8, Math.round(patch.count))), reactivity: patch.reactivity === undefined ? this.snapshot.plantScreens.reactivity : Math.max(0, Math.min(2, patch.reactivity)) } }
+    this.publish()
+  }
+
+  moveLayer(id: string, direction: 'up' | 'down'): void {
+    const index = this.snapshot.layers.findIndex((layer) => layer.id === id)
+    const target = direction === 'up' ? index + 1 : index - 1
+    if (index < 0 || target < 0 || target >= this.snapshot.layers.length) return
+    const layers = [...this.snapshot.layers]
+    ;[layers[index], layers[target]] = [layers[target], layers[index]]
+    this.snapshot = { ...this.snapshot, layers }
     this.publish()
   }
 
@@ -135,11 +151,16 @@ class VideoLayerEngine {
     }
     const element = document.createElement('video')
     element.src = url
-    element.preload = 'metadata'
+    element.preload = 'auto'
+    element.autoplay = true
     element.muted = true
+    element.defaultMuted = true
+    element.volume = 0
     element.playsInline = true
     element.loop = this.snapshot.loop
-    element.crossOrigin = 'anonymous'
+    element.setAttribute('muted', '')
+    element.setAttribute('playsinline', '')
+    element.setAttribute('webkit-playsinline', '')
     element.addEventListener('loadedmetadata', () => this.patchLayer(id, { duration: Number.isFinite(element.duration) ? element.duration : 0 }))
     element.addEventListener('ended', () => this.patchLayer(id, { playing: false }))
     element.addEventListener('error', () => this.setError(`${file.name} cannot be decoded by this browser`))
@@ -174,6 +195,25 @@ class VideoLayerEngine {
     this.syncTimer = window.setTimeout(() => { this.alignAll(); this.runSyncClock() }, SYNC_INTERVAL_MS)
   }
   private stopSyncClock() { if (this.syncTimer) window.clearTimeout(this.syncTimer); this.syncTimer = undefined }
+  private waitUntilPlayable(element: HTMLVideoElement) {
+    if (element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) return Promise.resolve()
+    return new Promise<void>((resolve, reject) => {
+      const timeout = window.setTimeout(() => finish(new Error('Video took too long to become playable')), 8000)
+      const finish = (error?: Error) => {
+        window.clearTimeout(timeout)
+        element.removeEventListener('loadeddata', ready)
+        element.removeEventListener('canplay', ready)
+        element.removeEventListener('error', failed)
+        if (error) reject(error); else resolve()
+      }
+      const ready = () => finish()
+      const failed = () => finish(new Error('This video codec is not supported by the browser'))
+      element.addEventListener('loadeddata', ready, { once: true })
+      element.addEventListener('canplay', ready, { once: true })
+      element.addEventListener('error', failed, { once: true })
+      if (element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) finish()
+    })
+  }
   private releaseRuntime(runtime: VideoRuntime) {
     if (runtime.kind === 'video') { runtime.element.pause(); runtime.element.removeAttribute('src'); runtime.element.load() }
     else runtime.element.removeAttribute('src')
