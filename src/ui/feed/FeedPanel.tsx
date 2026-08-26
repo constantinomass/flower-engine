@@ -13,13 +13,11 @@ import { DroneChannelRack } from './DroneChannelRack'
 import { micTempoMatcher } from '../../audio/tempo/MicTempoMatcher'
 import { plantSynthEngineSource } from '../../audio/sources/PlantSynthEngineSource'
 import { usePlantSynthEngine } from '../../audio/sources/usePlantSynthEngine'
-import { isVideoFile, videoLayerEngine } from '../../video/VideoLayerEngine'
 import { RadarTempoMonitor } from './RadarTempoMonitor'
 import { AUDIO_FILE_ACCEPT, isSupportedAudioFile } from '../../audio/decoding/AudioFileDecoder'
 
 const VOICE_COUNT = 6
 const BANK_SIZE = 16
-const MEDIA_FILE_ACCEPT = `${AUDIO_FILE_ACCEPT},video/*,image/gif,.mp4,.m4v,.mov,.ogv,.gif`
 const isAudioMedia = isSupportedAudioFile
 
 function VoiceSlider({ label, value, min = 0, max = 1, onChange }: { label: string; value: number; min?: number; max?: number; onChange: (value: number) => void }) {
@@ -174,18 +172,15 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
   const stopDrone = async () => {
     await stopDroneAudio()
   }
-  const handleMediaFiles = async (target: 'synth' | 'drone', files: FileList | File[]) => {
-    const selected = Array.from(files)
-    const videos = selected.filter(isVideoFile)
-    const audio = selected.filter((file) => !isVideoFile(file) && isAudioMedia(file))
-    if (videos.length) videoLayerEngine.addFiles(videos)
+  const handleAudioFiles = async (target: 'synth' | 'drone', files: FileList | File[]) => {
+    const audio = Array.from(files).filter(isAudioMedia)
     if (audio.length) await (target === 'synth' ? onSynthFiles(audio) : onDroneFiles(audio))
   }
   const dropMedia = (target: 'synth' | 'drone', event: DragEvent<HTMLElement>) => {
     event.preventDefault()
     event.stopPropagation()
     setMediaDrag(undefined)
-    void handleMediaFiles(target, event.dataTransfer.files)
+    void handleAudioFiles(target, event.dataTransfer.files)
   }
   const dragMedia = (target: 'synth' | 'drone', event: DragEvent<HTMLElement>) => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setMediaDrag(target) }
   const leaveMedia = (event: DragEvent<HTMLElement>) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setMediaDrag(undefined) }
@@ -200,7 +195,7 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
       <h2>{showSynth || showDrone ? 'Plant Synth Engine' : 'Feed the organism'}</h2>
       {showSynth ? (
         <div className={`synthplant-console media-drop-target${mediaDrag === 'synth' ? ' dragging' : ''}`} onDragEnter={(event) => dragMedia('synth', event)} onDragOver={(event) => dragMedia('synth', event)} onDragLeave={leaveMedia} onDrop={(event) => dropMedia('synth', event)}>
-          {mediaDrag === 'synth' && <div className="media-drop-overlay"><strong>DROP INTO STEP SAMPLER</strong><span>AUDIO → VOICES · VIDEO → VISUAL LAYERS</span></div>}
+          {mediaDrag === 'synth' && <div className="media-drop-overlay"><strong>DROP INTO STEP SAMPLER</strong><span>AUDIO FILES → SIX SAMPLE VOICES</span></div>}
           <nav className="feed-subnav"><button onClick={() => setView('menu')}>← BACK TO FEED</button><button onClick={onClose}>EXIT ×</button></nav>
           <PlantSynthTabs mode="synth" onChange={setView} />
           <PlantSynthMasterTransport activeSource={sourceLabel} />
@@ -255,7 +250,7 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
         </div>
       ) : showDrone ? (
         <div className={`drone-console media-drop-target${mediaDrag === 'drone' ? ' dragging' : ''}`} onDragEnter={(event) => dragMedia('drone', event)} onDragOver={(event) => dragMedia('drone', event)} onDragLeave={leaveMedia} onDrop={(event) => dropMedia('drone', event)}>
-          {mediaDrag === 'drone' && <div className="media-drop-overlay"><strong>DROP INTO DRONE BANK</strong><span>AUDIO → DRONES · VIDEO → VISUAL LAYERS</span></div>}
+          {mediaDrag === 'drone' && <div className="media-drop-overlay"><strong>DROP INTO DRONE BANK</strong><span>AUDIO FILES → TEN DRONE CHANNELS</span></div>}
           <nav className="feed-subnav"><button onClick={() => setView('menu')}>← BACK TO FEED</button><button onClick={onClose}>EXIT ×</button></nav>
           <PlantSynthTabs mode="drone" onChange={setView} />
           <PlantSynthMasterTransport activeSource={sourceLabel} />
@@ -300,11 +295,11 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
         </div>
         </>
       )}
-      <input ref={synthInput} hidden multiple type="file" accept={MEDIA_FILE_ACCEPT} onChange={(event) => { if (event.target.files) void handleMediaFiles('synth', event.target.files); event.currentTarget.value = '' }} />
-      <input ref={trackInput} hidden type="file" accept={MEDIA_FILE_ACCEPT} onChange={(event) => { const file = event.target.files?.[0]; if (file && isVideoFile(file)) videoLayerEngine.addFiles([file]); else void onTrackFile(file); event.currentTarget.value = '' }} />
-      <input ref={folderInput} hidden multiple {...{ webkitdirectory: '' }} type="file" accept={MEDIA_FILE_ACCEPT} onChange={(event) => { if (event.target.files) void handleMediaFiles('synth', event.target.files); event.currentTarget.value = '' }} />
-      <input ref={droneInput} hidden multiple type="file" accept={MEDIA_FILE_ACCEPT} onChange={(event) => { if (event.target.files) void handleMediaFiles('drone', event.target.files); event.currentTarget.value = '' }} />
-      <input ref={droneSlotInput} hidden type="file" accept={MEDIA_FILE_ACCEPT} onChange={(event) => { const file = event.target.files?.[0]; if (file && isVideoFile(file)) videoLayerEngine.addFiles([file]); else void onDroneSlotFile(file); event.currentTarget.value = '' }} />
+      <input ref={synthInput} hidden multiple type="file" accept={AUDIO_FILE_ACCEPT} onChange={(event) => { if (event.target.files) void handleAudioFiles('synth', event.target.files); event.currentTarget.value = '' }} />
+      <input ref={trackInput} hidden type="file" accept={AUDIO_FILE_ACCEPT} onChange={(event) => { void onTrackFile(event.target.files?.[0]); event.currentTarget.value = '' }} />
+      <input ref={folderInput} hidden multiple {...{ webkitdirectory: '' }} type="file" accept={AUDIO_FILE_ACCEPT} onChange={(event) => { if (event.target.files) void handleAudioFiles('synth', event.target.files); event.currentTarget.value = '' }} />
+      <input ref={droneInput} hidden multiple type="file" accept={AUDIO_FILE_ACCEPT} onChange={(event) => { if (event.target.files) void handleAudioFiles('drone', event.target.files); event.currentTarget.value = '' }} />
+      <input ref={droneSlotInput} hidden type="file" accept={AUDIO_FILE_ACCEPT} onChange={(event) => { void onDroneSlotFile(event.target.files?.[0]); event.currentTarget.value = '' }} />
       <p className="privacy-note">Raw audio never leaves this device. Browser security requires an explicit choice before listening begins.</p>
     </aside>
   )

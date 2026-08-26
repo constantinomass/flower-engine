@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { controller } from './app/AudioPlantController'
 import { useAudioPlant } from './app/useAudioPlant'
 import { FeedPanel } from './ui/feed/FeedPanel'
@@ -6,7 +6,7 @@ import { BiologyPanel } from './ui/biology/BiologyPanel'
 import { MemoryPanel } from './ui/memory/MemoryPanel'
 import { DebugLab } from './ui/debug/DebugLab'
 import { ReactiveWave } from './ui/habitat/ReactiveWave'
-import { AbletonIcon, BiologyIcon, FeedIcon, GenealogyIcon, MemoryIcon, MotionIcon, SetIcon } from './ui/icons/NavIcons'
+import { AbletonIcon, BiologyIcon, FeedIcon, GenealogyIcon, MemoryIcon, SetIcon } from './ui/icons/NavIcons'
 import { defaultVisualSettings, type VisualSettings } from './types/visual'
 import { HabitatScene } from './rendering/environment/HabitatScene'
 import { SceneErrorBoundary } from './rendering/environment/SceneErrorBoundary'
@@ -17,14 +17,10 @@ import { defaultLabAppearance, type LabAppearanceSettings } from './types/lab'
 import { LabPanel } from './ui/lab/LabPanel'
 import { useFloatingPanels } from './ui/floating/useFloatingPanels'
 import { useLabWorkspace } from './ui/lab/useLabWorkspace'
-import { videoLayerEngine } from './video/VideoLayerEngine'
-import { videoOutputRouter } from './video/VideoOutputRouter'
 
-type Panel = 'feed' | 'biology' | 'memory' | 'motion' | 'set' | 'ableton' | 'lab' | undefined
+type Panel = 'feed' | 'biology' | 'memory' | 'set' | 'ableton' | 'lab' | undefined
 type ViewMode = 'hybrid' | 'lab'
 const GENIE_DURATION = 280
-
-const MotionPanel = lazy(() => import('./ui/motion/MotionPanel').then((module) => ({ default: module.MotionPanel })))
 
 const formatHours = (seconds: number) => seconds < 3600 ? `${Math.floor(seconds / 60)} MIN` : `${(seconds / 3600).toFixed(seconds < 36000 ? 1 : 0)} AUDIO HOURS`
 
@@ -44,7 +40,7 @@ export default function App() {
   const [environmentSettings, setEnvironmentSettings] = useState<EnvironmentSettings>(defaultEnvironmentSettings)
   const [appearance, setAppearance] = useState<LabAppearanceSettings>({ ...defaultLabAppearance })
   const lab = useLabWorkspace({ appearance: defaultLabAppearance, visual: defaultVisualSettings, environment: defaultEnvironmentSettings })
-  useEffect(() => { void controller.initialise(); return () => { if (controller.getSnapshot().feeding) void controller.stop(); videoLayerEngine.dispose(); videoOutputRouter.dispose() } }, [])
+  useEffect(() => { void controller.initialise(); return () => { if (controller.getSnapshot().feeding) void controller.stop() } }, [])
   useEffect(() => () => { if (panelTimer.current) window.clearTimeout(panelTimer.current) }, [])
   const plant = state.plant
   const activeAppearance = view === 'lab' ? lab.configuration.appearance : appearance
@@ -122,7 +118,6 @@ export default function App() {
         <button className={panel === 'feed' ? 'active' : ''} onClick={() => { controller.setDebug(false); openPanel('feed') }}><FeedIcon /><span>Feed</span></button>
         <button className={panel === 'memory' ? 'active' : ''} onClick={() => { controller.setDebug(false); openPanel('memory') }}><MemoryIcon /><span>Memory</span></button>
         <button className={panel === 'biology' ? 'active' : ''} onClick={() => { controller.setDebug(false); openPanel('biology') }}><BiologyIcon /><span>Biology</span></button>
-        <button className={panel === 'motion' ? 'active' : ''} onClick={() => { controller.setDebug(false); openPanel('motion') }}><MotionIcon /><span>Motion</span></button>
         <button className={panel === 'set' ? 'active' : ''} onClick={() => { controller.setDebug(false); openPanel('set') }}><SetIcon /><span>Set</span></button>
         <button className={panel === 'ableton' ? 'active' : ''} onClick={() => { controller.setDebug(false); openPanel('ableton') }}><AbletonIcon /><span>Ableton</span></button>
         <button disabled title="Genealogy inspection is part of the next morphology milestone"><GenealogyIcon /><span>Genealogy</span></button>
@@ -132,7 +127,6 @@ export default function App() {
         {panel === 'feed' && <FeedPanel active={state.feeding} sourceLabel={state.sourceLabel} onClose={closePanel} onMinimize={minimizePanel} />}
         {panel === 'biology' && <BiologyPanel plant={plant} visualSettings={activeVisual} plantScale={plantScale} onVisualSettings={view === 'lab' ? lab.setVisual : setVisualSettings} onPlantScale={setPlantScale} onClose={closePanel} onMinimize={minimizePanel} />}
         {panel === 'memory' && <MemoryPanel plant={plant} onClose={closePanel} onMinimize={minimizePanel} />}
-        {panel === 'motion' && <Suspense fallback={<aside className="panel"><p className="eyebrow">LOADING LOCAL VISION</p></aside>}><MotionPanel onClose={closePanel} onMinimize={minimizePanel} /></Suspense>}
         {panel === 'set' && <SetPanel settings={activeEnvironment} onSettings={view === 'lab' ? lab.setEnvironment : setEnvironmentSettings} onClose={closePanel} onMinimize={minimizePanel} />}
         {panel === 'ableton' && <AbletonPanel onClose={closePanel} onMinimize={minimizePanel} />}
         {panel === 'lab' && <LabPanel appearance={lab.configuration.appearance} visual={lab.configuration.visual} environment={lab.configuration.environment} onAppearance={lab.setAppearance} onVisual={lab.setVisual} onEnvironment={lab.setEnvironment} onConfiguration={lab.commit} canUndo={lab.canUndo} canRedo={lab.canRedo} onUndo={lab.undo} onRedo={lab.redo} onApplyToHybrid={applyLabToHybrid} onLoadHybrid={() => lab.commit({ appearance, visual: visualSettings, environment: environmentSettings })} onClose={closePanel} onMinimize={minimizePanel} />}

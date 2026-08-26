@@ -24,12 +24,6 @@ export const GenealogyIcon = ({ className }: IconProps) => (
   </svg>
 )
 
-export const MotionIcon = ({ className }: IconProps) => (
-  <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
-    <circle cx="12" cy="5" r="2" /><path d="M12 7v6m0-3-5 3m5-3 5 3m-5 0-4 7m4-7 4 7" /><path d="M4 7c-2 3-2 7 0 10M20 7c2 3 2 7 0 10" />
-  </svg>
-)
-
 export const SetIcon = ({ className }: IconProps) => (
   <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
     <path d="M4 18V7l8-4 8 4v11l-8 3-8-3Z" /><path d="M4 7l8 4 8-4M12 11v10" />

@@ -9,7 +9,6 @@ import { classifyMusic } from '../perception/musicClassifier'
 import { runGrowthCycle } from '../plant/growth/growthEngine'
 import { metabolise } from '../plant/metabolism/metabolism'
 import { createPlantMind } from '../plant/plantMind'
-import { applyGrowth } from '../plant/morphology/applyGrowth'
 import { simulateListeningHistory, type SimulationRequest } from '../plant/simulation/simulateListeningHistory'
 import { PlantRepository } from '../storage/indexedDb/plantDatabase'
 import { TypedEventBus } from '../utils/eventBus'
@@ -26,7 +25,6 @@ export interface AppSnapshot {
   currentProposal?: string
   classification?: MusicClassification
   previewHours: number
-  danceEnergy: number
   behaviourState: PlantBehaviourState
   revision: number
 }
@@ -49,7 +47,7 @@ export class AudioPlantController {
   private clocks = new BiologicalClockScheduler()
 
   constructor() {
-    this.snapshot = { plant: createPlantMind(), feeding: false, debug: false, previewHours: 0, danceEnergy: 0, behaviourState: 'dormant', revision: 0 }
+    this.snapshot = { plant: createPlantMind(), feeding: false, debug: false, previewHours: 0, behaviourState: 'dormant', revision: 0 }
     this.bus.on('AUDIO_FRAME', this.onAudioFrame)
     this.bus.on('REACTIVE_STATE', (state) => { this.reactive = state })
     this.bus.on('GROWTH_TRIGGERED', (proposal) => { this.snapshot.currentProposal = proposal.type })
@@ -166,23 +164,6 @@ export class AudioPlantController {
     this.snapshot.previewHours = 0
     this.snapshot.currentProposal = undefined
     this.publish()
-  }
-
-  triggerDanceBloom(score: number): boolean {
-    const plant = this.snapshot.plant
-    plant.metabolism.growthEnergy += 0.4
-    const aesthetic = neutralAesthetic()
-    aesthetic.humanMechanical = -1
-    aesthetic.staticEvolving = 1
-    const proposal = { type: 'flower' as const, probability: 1, energyCost: 0.35, phenotypeParameters: { luminosity: score }, musicalCause: ['human movement', 'dance energy'] }
-    const node = applyGrowth(plant, proposal, { sessionId: this.currentSession?.id, aesthetic, energy: score, durationSeconds: 0 })
-    this.snapshot.danceEnergy = score
-    if (!node) { this.publish(); return false }
-    plant.memories.push({ id: crypto.randomUUID(), kind: 'morphological', createdAt: new Date().toISOString(), significance: 0.9, description: 'Bloom formed in response to human dance', sessionIds: this.currentSession ? [this.currentSession.id] : [] })
-    this.bus.emit('GROWTH_COMPLETED', node)
-    this.scheduleSave()
-    this.publish()
-    return true
   }
 
   async reset(): Promise<void> {

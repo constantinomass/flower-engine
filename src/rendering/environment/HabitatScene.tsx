@@ -10,14 +10,11 @@ import { SetEnvironment } from './SetEnvironment'
 import { defaultLabAppearance, type LabAppearanceSettings } from '../../types/lab'
 import { useEffect, useRef } from 'react'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { VideoLayerCompositor } from '../video/VideoLayerCompositor'
-import { videoOutputRouter } from '../../video/VideoOutputRouter'
 
 export function HabitatScene({ plant, controller, plantScale = 1, visualSettings, environmentSettings, appearance = defaultLabAppearance, autoRotate = true, cameraResetToken = 0, onReady }: { plant: PlantMind; controller: AudioPlantController; plantScale?: number; visualSettings: VisualSettings; environmentSettings: EnvironmentSettings; appearance?: LabAppearanceSettings; autoRotate?: boolean; cameraResetToken?: number; onReady?: () => void }) {
   return (
-    <Canvas dpr={1} camera={{ position: [0, 0.25, 3.15], fov: 38 }} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }} onCreated={({ gl }) => { videoOutputRouter.bindCanvas(gl.domElement); onReady?.() }}>
+    <Canvas dpr={1} camera={{ position: [0, 0.25, 3.15], fov: 38 }} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }} onCreated={() => onReady?.()}>
       <SetEnvironment settings={environmentSettings} lightMultiplier={appearance.lightResponse} />
-      <VideoLayerCompositor controller={controller} />
       <HybridOrganism plant={plant} controller={controller} displayScale={plantScale} settings={visualSettings} appearance={appearance} />
       <SporeField controller={controller} intensity={visualSettings.particles} />
       <PlantCameraControls resetToken={cameraResetToken} autoRotate={autoRotate} />
