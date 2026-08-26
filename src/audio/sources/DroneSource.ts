@@ -26,6 +26,7 @@ class DroneSource implements AudioSource {
   private saturationNode?: WaveShaperNode
   private runtimes = new Map<string, DroneRuntime>()
   private armedStartAt?: number
+  private armedSoloChannelId?: string
   private listeners = new Set<() => void>()
   private snapshot: DroneSnapshot = { loaded: false, running: false, channels: [], speed: 0.5, loop: true, autoPlay: true, filter: 0.42, saturation: 0.12, delay: 0.28, reverb: 0.5 }
 
@@ -129,9 +130,11 @@ class DroneSource implements AudioSource {
     await context.resume()
     const startAt = Math.max(context.currentTime + 0.03, this.armedStartAt ?? context.currentTime + 0.1)
     this.armedStartAt = undefined
+    const soloChannelId = this.armedSoloChannelId
+    this.armedSoloChannelId = undefined
     this.snapshot.channels.forEach((channel) => {
       const buffer = decoded.get(channel.slot)
-      if (buffer && channel.enabled) this.createRuntime(channel, buffer, saturation, startAt)
+      if (buffer && channel.enabled && (!soloChannelId || channel.id === soloChannelId)) this.createRuntime(channel, buffer, saturation, startAt)
     })
     this.snapshot = { ...this.snapshot, running: this.runtimes.size > 0, error: decoded.size < this.files.size ? 'Some channels use an unsupported audio format' : undefined, channels: this.snapshot.channels.map((channel) => ({ ...channel, playing: this.runtimes.has(channel.id) })) }
     this.publish()
@@ -163,6 +166,36 @@ class DroneSource implements AudioSource {
   setLoop(loop: boolean) { this.snapshot = { ...this.snapshot, loop }; this.runtimes.forEach((runtime) => { runtime.source.loop = loop }); this.publish() }
   setAutoPlay(autoPlay: boolean) { this.snapshot = { ...this.snapshot, autoPlay }; this.publish() }
   setEffect(effect: 'filter' | 'saturation' | 'delay' | 'reverb', value: number) { this.snapshot = { ...this.snapshot, [effect]: clamp(value) }; this.applyEffects(); this.publish() }
+
+  playChannel(id: string): boolean {
+    const channel = this.snapshot.channels.find((entry) => entry.id === id)
+    if (!channel) return false
+    if (this.runtimes.has(id)) return true
+    const playable = channel.enabled ? channel : { ...channel, enabled: true }
+    if (!channel.enabled) this.snapshot = { ...this.snapshot, channels: this.snapshot.channels.map((entry) => entry.id === id ? playable : entry) }
+    const buffer = this.buffers.get(channel.slot)
+    if (!this.context || !this.saturationNode || !buffer) {
+      this.armedSoloChannelId = id
+      if (!channel.enabled) this.publish()
+      return false
+    }
+    this.createRuntime(playable, buffer, this.saturationNode, this.context.currentTime + 0.025)
+    this.snapshot = { ...this.snapshot, running: true, channels: this.snapshot.channels.map((entry) => entry.id === id ? { ...entry, enabled: true, playing: true } : entry) }
+    this.publish()
+    return true
+  }
+
+  stopChannel(id: string): void {
+    const runtime = this.runtimes.get(id)
+    if (!runtime) return
+    this.runtimes.delete(id)
+    runtime.source.onended = null
+    try { runtime.source.stop() } catch { /* already stopped */ }
+    runtime.source.disconnect()
+    runtime.gain.disconnect()
+    this.snapshot = { ...this.snapshot, running: this.runtimes.size > 0, channels: this.snapshot.channels.map((entry) => entry.id === id ? { ...entry, playing: false } : entry) }
+    this.publish()
+  }
 
   updateChannel(id: string, patch: Partial<Pick<DroneChannel, 'gain' | 'rate' | 'enabled'>>) {
     const previous = this.snapshot.channels.find((channel) => channel.id === id)

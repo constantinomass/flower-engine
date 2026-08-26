@@ -74,7 +74,7 @@ export function LabPanel({ appearance, visual, environment, onAppearance, onVisu
     ['cageOpacity', 'Aura visibility', 0, 0.3, 0.005],
   ]
   const rootControls: Array<[keyof LabAppearanceSettings, string, number, number, number]> = [
-    ['rootCount', 'Crystal count', 3, 18, 1], ['rootSpread', 'Foundation spread', 0.4, 2, 0.01], ['rootThickness', 'Crystal scale', 0.4, 2.2, 0.01],
+    ['rootCount', 'Formation count', 3, 18, 1], ['rootSpread', 'Foundation spread', 0.4, 2, 0.01], ['rootThickness', 'Formation scale', 0.4, 2.2, 0.01],
   ]
   const applyCasualPhenotype = () => onConfiguration({ visual, environment, appearance: { ...appearance,
     wingCount: 0.55 + Math.random() * 1.2, tierDensity: 0.55 + Math.random() * 1.2,

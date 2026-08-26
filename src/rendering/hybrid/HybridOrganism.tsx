@@ -1,5 +1,5 @@
 import { useFrame } from '@react-three/fiber'
-import { useEffect, useMemo, useRef } from 'react'
+import { Suspense, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import type { AudioPlantController } from '../../app/AudioPlantController'
 import type { PlantMind } from '../../types/plant'
@@ -340,7 +340,7 @@ export function HybridOrganism({ plant, controller, settings, displayScale, appe
       <group ref={cage} position={[0, 0.08, 0]}>
         <mesh scale={[(0.72 + maturity * 0.2) * appearance.cageScale, (1.12 + maturity * 0.25) * appearance.cageScale, (0.72 + maturity * 0.2) * appearance.cageScale]}><icosahedronGeometry args={[1, 2]} /><meshBasicMaterial color="#7f9b88" wireframe transparent opacity={appearance.cageOpacity} depthWrite={false} /></mesh>
       </group>
-      <RareElementFoundation controller={controller} appearance={appearance} maturity={maturity} />
+      <Suspense fallback={null}><RareElementFoundation controller={controller} appearance={appearance} maturity={maturity} /></Suspense>
     </group>
   )
 }

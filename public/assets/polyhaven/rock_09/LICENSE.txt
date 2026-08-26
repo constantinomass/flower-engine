@@ -1,0 +1,12 @@
+Rock 09
+Source: https://polyhaven.com/a/rock_09
+Author: Jenelle van Heerden / Poly Haven
+License: CC0 1.0 Universal (Public Domain Dedication)
+License details: https://polyhaven.com/license
+
+Included web profile:
+- 23k-triangle scanned LOD0 geometry
+- 1K diffuse, OpenGL normal, and packed material maps
+- glTF mesh and binary buffer
+
+Downloaded for Audio Plant on 2026-08-26.

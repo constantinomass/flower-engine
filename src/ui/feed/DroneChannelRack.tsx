@@ -1,11 +1,20 @@
 import { droneSource, type DroneChannel } from '../../audio/sources/DroneSource'
+import { controller } from '../../app/AudioPlantController'
 import { DroneWaveform } from './DroneWaveform'
 
 function DroneChannelStrip({ channel, slot, onLoad }: { channel: DroneChannel; slot: number; onLoad: () => void }) {
+  const play = async () => {
+    if (droneSource.playChannel(channel.id)) return
+    await controller.start(droneSource)
+  }
   return <article className={`drone-channel${channel.enabled ? '' : ' muted'}`}>
     <div className="drone-channel-id">
       <button onClick={() => droneSource.updateChannel(channel.id, { enabled: !channel.enabled })}>{channel.enabled ? '●' : '○'}</button>
       <b>{String(slot + 1).padStart(2, '0')}</b><span title={channel.name}>{channel.name}</span><small>{channel.duration ? `${channel.duration.toFixed(1)}s` : 'DECODING'}</small><button onClick={onLoad}>↥</button>
+    </div>
+    <div className="drone-channel-transport" aria-label={`${channel.name} playback`}>
+      <button className={channel.playing ? 'active' : ''} disabled={channel.playing} onClick={() => void play()} aria-label={`Play ${channel.name}`} title="Play this drone channel">▶</button>
+      <button disabled={!channel.playing} onClick={() => droneSource.stopChannel(channel.id)} aria-label={`Stop ${channel.name}`} title="Stop this drone channel">■</button>
     </div>
     <DroneWaveform channel={channel} />
     <div className="drone-channel-controls">
