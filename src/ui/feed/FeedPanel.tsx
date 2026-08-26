@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { MicrophoneSource } from '../../audio/sources/MicrophoneSource'
 import { FileSource } from '../../audio/sources/FileSource'
 import { controller } from '../../app/AudioPlantController'
@@ -10,16 +10,17 @@ import { abletonMidiLink } from '../../integrations/ableton/AbletonMidiLink'
 import { abletonSyncRouter } from '../../integrations/ableton/AbletonSyncRouter'
 import { PlantSynthOutputVisualizer } from './PlantSynthOutputVisualizer'
 import { DroneChannelRack } from './DroneChannelRack'
+import { micTempoMatcher } from '../../audio/tempo/MicTempoMatcher'
+import { useMicTempo } from '../../audio/tempo/useMicTempo'
 
 const VOICE_COUNT = 6
-const STEP_COUNT = 64
 const BANK_SIZE = 16
 
 function VoiceSlider({ label, value, min = 0, max = 1, onChange }: { label: string; value: number; min?: number; max?: number; onChange: (value: number) => void }) {
   return <label><span>{label}</span><input aria-label={label} type="range" min={min} max={max} step="0.01" value={value} onChange={(event) => onChange(Number(event.target.value))} /><em>{value.toFixed(2)}</em></label>
 }
 
-function SampleUnit({ track, index, onLoad }: { track?: SynthPlantTrack; index: number; onLoad: () => void }) {
+function SampleUnit({ track, index, onLoad, onPreview, onPrevious, onNext, previewing, librarySize }: { track?: SynthPlantTrack; index: number; onLoad: () => void; onPreview: () => void; onPrevious: () => void; onNext: () => void; previewing: boolean; librarySize: number }) {
   if (!track) return <article className="sample-unit empty">
     <div className="sample-title"><b>{String(index + 1).padStart(2, '0')}</b><span>EMPTY VOICE</span><button onClick={onLoad}>LOAD</button></div>
   </article>
@@ -27,7 +28,7 @@ function SampleUnit({ track, index, onLoad }: { track?: SynthPlantTrack; index: 
   return <article className={`sample-unit${track.enabled ? '' : ' muted'}`}>
     <div className="sample-title">
       <button className="voice-power" onClick={() => update({ enabled: !track.enabled })} aria-label={`${track.enabled ? 'Mute' : 'Enable'} ${track.name}`}>{track.enabled ? '●' : '○'}</button>
-      <b>{String(index + 1).padStart(2, '0')}</b><span title={track.name}>{track.name}</span><button className="replace-sample" onClick={onLoad}>↥</button>
+      <b>{String(index + 1).padStart(2, '0')}</b><span title={track.name}>{track.name}</span><div className="sample-nav"><button disabled={librarySize < 2} onClick={onPrevious} aria-label="Previous folder sample">‹</button><button className={previewing ? 'previewing' : ''} onClick={onPreview} aria-label={`${previewing ? 'Stop' : 'Play'} sample preview`}>{previewing ? '■' : '▶'}</button><button disabled={librarySize < 2} onClick={onNext} aria-label="Next folder sample">›</button><button onClick={onLoad} aria-label="Replace sample">↥</button></div>
     </div>
     <div className="sample-controls">
       <VoiceSlider label="LEVEL" value={track.gain} onChange={(gain) => update({ gain })} />
@@ -50,11 +51,18 @@ export function FeedPanel({ active, sourceLabel, onClose }: { active: boolean; s
   const trackInput = useRef<HTMLInputElement>(null)
   const droneInput = useRef<HTMLInputElement>(null)
   const droneSlotInput = useRef<HTMLInputElement>(null)
+  const folderInput = useRef<HTMLInputElement>(null)
   const pendingSlot = useRef(0)
   const pendingDroneSlot = useRef(0)
   const synth = useSynthPlant()
   const drone = useDroneSource()
+  const micTempo = useMicTempo()
   const [view, setView] = useState<'menu' | 'synth' | 'drone'>(() => sourceLabel?.includes('Step sampler') ? 'synth' : sourceLabel?.includes('Drone bank') ? 'drone' : 'menu')
+  useEffect(() => {
+    if (micTempo.status === 'locked' && micTempo.bpm >= 40 && micTempo.bpm <= 240 && synthPlantSource.getSnapshot().bpm !== micTempo.bpm) synthPlantSource.setBpm(micTempo.bpm)
+  }, [micTempo.bpm, micTempo.status])
+  useEffect(() => () => { void micTempoMatcher.stop() }, [])
+  useEffect(() => { if (view !== 'synth' && (micTempo.status === 'listening' || micTempo.status === 'locked' || micTempo.status === 'requesting')) void micTempoMatcher.stop() }, [view])
   const ensureAudibleSynthClock = () => {
     // Loading and local PLAY must remain audible when a previously armed Live
     // clock is no longer transmitting. A running Live transport stays master.
@@ -89,6 +97,11 @@ export function FeedPanel({ active, sourceLabel, onClose }: { active: boolean; s
     if (controller.getSnapshot().feeding) await controller.stop()
     if (synthPlantSource.loadSlot(file, pendingSlot.current)) { ensureAudibleSynthClock(); await controller.start(synthPlantSource) }
     if (trackInput.current) trackInput.current.value = ''
+  }
+  const cycleTrack = async (slot: number, direction: -1 | 1) => {
+    const restart = synthPlantSource.getSnapshot().running
+    if (restart) await controller.stop()
+    if (synthPlantSource.cycleSlot(slot, direction) && restart) { ensureAudibleSynthClock(); await controller.start(synthPlantSource) }
   }
   const generateAndPlay = async () => {
     if (!synth.tracks.length) return synthInput.current?.click()
@@ -151,12 +164,16 @@ export function FeedPanel({ active, sourceLabel, onClose }: { active: boolean; s
             <div className={`transport-clock${synth.running && !synth.paused ? ' live' : ''}`} title={synth.clockSource === 'ableton-midi' ? 'Sixteenth notes follow incoming Ableton MIDI Clock' : 'Sample onsets are scheduled against AudioContext.currentTime'}><i /><span>{synth.clockSource === 'ableton-midi' ? 'ABLETON CLOCK' : 'AUDIO CLOCK'}</span><b>{Math.round(synth.bpm * (synth.clockSource === 'internal' ? synth.speed : 1))} BPM</b></div>
             <div className="transport-position"><span>STEP</span><b>{synth.currentStep < 0 ? '--' : String(synth.currentStep + 1).padStart(2, '0')}</b></div>
           </div>
+          <section className="plant-synth-tempo">
+            <label><span>BPM CLOCK</span><input type="range" min="40" max="240" step="1" value={synth.bpm} onChange={(event) => synthPlantSource.setBpm(Number(event.target.value))} /><input type="number" min="40" max="240" value={synth.bpm} onChange={(event) => synthPlantSource.setBpm(Number(event.target.value))} /></label>
+            <button className={micTempo.status === 'listening' || micTempo.status === 'locked' ? 'active' : ''} onClick={() => void (micTempo.status === 'listening' || micTempo.status === 'locked' || micTempo.status === 'requesting' ? micTempoMatcher.stop() : micTempoMatcher.start())}>{micTempo.status === 'requesting' ? 'REQUESTING MIC…' : micTempo.status === 'listening' ? 'STOP MIC MATCH' : micTempo.status === 'locked' ? `MIC LOCK · ${micTempo.bpm} BPM` : 'MATCH BPM FROM BUILT-IN MIC'}</button>
+            <small>{micTempo.message}{micTempo.confidence ? ` · ${Math.round(micTempo.confidence * 100)}% CONFIDENCE` : ''}</small>
+          </section>
           <div className="synthplant-params">
-            <label><span>BPM CLOCK</span><input type="range" min="40" max="240" step="1" value={synth.bpm} onChange={(event) => synthPlantSource.setBpm(Number(event.target.value))} /><em>{synth.bpm}</em></label>
             {([['master', 'MASTER', 0, 1.25], ['speed', 'CLOCK MULTIPLIER', 0.5, 2], ['density', 'DENSITY', 0, 1], ['mutation', 'MUTATION', 0, 1], ['noise', 'NOISE GROWTH', 0, 1]] as const).map(([key, label, min, max]) => <label key={key}><span>{label}</span><input type="range" min={min} max={max} step="0.01" value={synth[key]} onChange={(event) => synthPlantSource.setParameter(key, Number(event.target.value))} /><em>{key === 'speed' ? `${synth[key].toFixed(2)}×` : synth[key].toFixed(2)}</em></label>)}
           </div>
           <section className="sampler-bank" aria-label="Six sample voices">
-            {slots.map((track, index) => <SampleUnit key={track?.id ?? `empty-${index}`} track={track} index={index} onLoad={() => chooseTrackFile(index)} />)}
+            {slots.map((track, index) => <SampleUnit key={track?.id ?? `empty-${index}`} track={track} index={index} onLoad={() => chooseTrackFile(index)} onPreview={() => void synthPlantSource.togglePreview(index)} onPrevious={() => void cycleTrack(index, -1)} onNext={() => void cycleTrack(index, 1)} previewing={synth.previewingSlots.includes(index)} librarySize={synth.librarySize} />)}
           </section>
           <section className="synth-sequencer">
             <header><span>STEP MATRIX · 1–64</span><small>FOUR 16-STEP SUB-AREAS</small></header>
@@ -167,7 +184,7 @@ export function FeedPanel({ active, sourceLabel, onClose }: { active: boolean; s
               <button onClick={() => synthPlantSource.setSequenceLength(16)}>NOMINAL 16</button>
             </div>
             <div className="sequence-banks">
-              {Array.from({ length: STEP_COUNT / BANK_SIZE }, (_, bank) => <div className={`sequence-bank${bank * BANK_SIZE >= synth.sequenceLength ? ' inactive' : ''}`} key={bank}>
+              {Array.from({ length: Math.max(1, Math.ceil(synth.sequenceLength / BANK_SIZE)) }, (_, bank) => <div className="sequence-bank" key={bank}>
                 <div className="bank-title"><b>AREA {String.fromCharCode(65 + bank)}</b><span>{bank * BANK_SIZE + 1}—{(bank + 1) * BANK_SIZE}</span></div>
                 <div className="sequence-grid">
                   {slots.map((track, voice) => <div className={`sequence-row${track?.enabled ? '' : ' disabled'}`} key={track?.id ?? `sequence-${bank}-empty-${voice}`}>
@@ -188,7 +205,7 @@ export function FeedPanel({ active, sourceLabel, onClose }: { active: boolean; s
               </div>)}
             </div>
           </section>
-          <div className="synthplant-actions"><button onClick={() => synthInput.current?.click()}>LOAD / REPLACE SAMPLE SET</button><span>Browser-decodable WAV, AIFF, MP3, AAC, OGG, FLAC or WebM · first six files</span></div>
+          <div className="synthplant-actions"><div><button onClick={() => synthInput.current?.click()}>LOAD / REPLACE SAMPLE SET</button><button onClick={() => folderInput.current?.click()}>LOAD SAMPLE FOLDER</button></div><span>{synth.librarySize || 0} FILES IN NAVIGATION LIBRARY · six active cages · browser-decodable audio</span></div>
           {synth.clockSource === 'ableton-midi' && !abletonMidiLink.getSnapshot().running && <p className="source-warning">Ableton Clock is armed but its transport is stopped. START automatically returns to the internal clock so the sampler remains audible.</p>}
         </div>
       ) : showDrone ? (
@@ -237,6 +254,7 @@ export function FeedPanel({ active, sourceLabel, onClose }: { active: boolean; s
       )}
       <input ref={synthInput} hidden multiple type="file" accept="audio/*,.wav,.wave,.mp3,.m4a,.aac,.aif,.aiff,.ogg,.flac,.webm" onChange={(event) => void onSynthFiles(event.target.files)} />
       <input ref={trackInput} hidden type="file" accept="audio/*,.wav,.wave,.mp3,.m4a,.aac,.aif,.aiff,.ogg,.flac,.webm" onChange={(event) => void onTrackFile(event.target.files?.[0])} />
+      <input ref={folderInput} hidden multiple {...{ webkitdirectory: '' }} type="file" accept="audio/*,.wav,.wave,.mp3,.m4a,.aac,.aif,.aiff,.ogg,.flac,.webm" onChange={(event) => void onSynthFiles(event.target.files)} />
       <input ref={droneInput} hidden multiple type="file" accept="audio/*,.wav,.wave,.mp3,.m4a,.aac,.aif,.aiff,.ogg,.flac,.webm" onChange={(event) => void onDroneFiles(event.target.files)} />
       <input ref={droneSlotInput} hidden type="file" accept="audio/*,.wav,.wave,.mp3,.m4a,.aac,.aif,.aiff,.ogg,.flac,.webm" onChange={(event) => void onDroneSlotFile(event.target.files?.[0])} />
       <p className="privacy-note">Raw audio never leaves this device. Browser security requires an explicit choice before listening begins.</p>

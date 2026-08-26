@@ -33,6 +33,8 @@ export interface SynthPlantSnapshot {
   mutation: number
   noise: number
   clockSource: 'internal' | 'ableton-midi'
+  previewingSlots: number[]
+  librarySize: number
 }
 
 interface TrackRuntime {
@@ -50,6 +52,8 @@ export class SynthPlantSource implements AudioSource {
   get label() { return `Plant Synth · Step sampler · ${this.snapshot.tracks.length} samples` }
 
   private files = new Map<number, File>()
+  private library: File[] = []
+  private previews = new Map<number, { audio: HTMLAudioElement; url: string }>()
   private output?: GainNode
   private limiter?: DynamicsCompressorNode
   private reverbInput?: GainNode
@@ -66,35 +70,66 @@ export class SynthPlantSource implements AudioSource {
   private random = mulberry32(1)
   private externalClock = false
   private listeners = new Set<() => void>()
-  private snapshot: SynthPlantSnapshot = { running: false, paused: false, currentStep: -1, sequenceLength: 16, bpm: 108, tracks: [], master: 0.72, speed: 1, density: 0.86, mutation: 0.24, noise: 0.06, clockSource: 'internal' }
+  private snapshot: SynthPlantSnapshot = { running: false, paused: false, currentStep: -1, sequenceLength: 16, bpm: 108, tracks: [], master: 0.72, speed: 1, density: 0.86, mutation: 0.24, noise: 0.06, clockSource: 'internal', previewingSlots: [], librarySize: 0 }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener) }
   getSnapshot = () => this.snapshot
 
   load(files: File[]) {
-    const accepted = files.filter((file) => this.isAudioFile(file)).slice(0, MAX_SAMPLES)
+    this.stopPreviews()
+    this.library = files.filter((file) => this.isAudioFile(file))
+    const accepted = this.library.slice(0, MAX_SAMPLES)
     this.files = new Map(accepted.map((file, slot) => [slot, file]))
     const random = mulberry32(hashString(accepted.map((file) => `${file.name}:${file.size}`).join('|')))
     this.random = random
-    this.snapshot = { ...this.snapshot, currentStep: -1, tracks: accepted.map((file, slot) => this.createTrack(file, slot, random)) }
+    this.snapshot = { ...this.snapshot, currentStep: -1, librarySize: this.library.length, tracks: accepted.map((file, slot) => this.createTrack(file, slot, random)) }
     this.publish()
   }
 
   loadSlot(file: File, slot: number) {
     if (!this.isAudioFile(file) || slot < 0 || slot >= MAX_SAMPLES) return false
+    this.stopPreview(slot)
+    if (!this.library.some((entry) => this.sameFile(entry, file))) this.library.push(file)
     this.files.set(slot, file)
     const random = mulberry32(hashString(`${slot}:${file.name}:${file.size}`))
     this.random = random
     const tracks = this.snapshot.tracks.filter((track) => track.slot !== slot)
-    tracks.push(this.createTrack(file, slot, random))
+    const previous = this.snapshot.tracks.find((track) => track.slot === slot)
+    const created = this.createTrack(file, slot, random)
+    tracks.push(previous ? { ...created, gain: previous.gain, rate: previous.rate, pan: previous.pan, delay: previous.delay, reverb: previous.reverb, grain: previous.grain, enabled: previous.enabled, steps: previous.steps } : created)
     tracks.sort((a, b) => a.slot - b.slot)
-    this.snapshot = { ...this.snapshot, currentStep: -1, tracks }
+    this.snapshot = { ...this.snapshot, currentStep: -1, librarySize: this.library.length, tracks }
     this.publish()
     return true
   }
 
+  cycleSlot(slot: number, direction: -1 | 1): boolean {
+    if (!this.library.length) return false
+    const current = this.files.get(slot)
+    const currentIndex = current ? this.library.findIndex((file) => this.sameFile(file, current)) : -1
+    const nextIndex = (currentIndex + direction + this.library.length) % this.library.length
+    return this.loadSlot(this.library[nextIndex], slot)
+  }
+
+  async togglePreview(slot: number): Promise<void> {
+    if (this.previews.has(slot)) { this.stopPreview(slot); return }
+    const file = this.files.get(slot)
+    if (!file) return
+    const url = URL.createObjectURL(file)
+    const audio = new Audio(url)
+    audio.volume = 0.78
+    const cleanup = () => this.stopPreview(slot)
+    audio.onended = cleanup
+    audio.onerror = cleanup
+    this.previews.set(slot, { audio, url })
+    this.snapshot = { ...this.snapshot, previewingSlots: [...this.previews.keys()] }
+    this.publish()
+    try { await audio.play() } catch { cleanup() }
+  }
+
   async start(context: AudioContext): Promise<void> {
     if (!this.files.size) throw new Error('Synthplant needs at least one audio sample')
+    this.stopPreviews()
     await this.stop()
     this.context = context
     this.output = context.createGain()
@@ -217,6 +252,20 @@ export class SynthPlantSource implements AudioSource {
       this.publish()
     }
   }
+
+  private stopPreview(slot: number) {
+    const preview = this.previews.get(slot)
+    if (!preview) return
+    preview.audio.onended = null
+    preview.audio.onerror = null
+    preview.audio.pause()
+    URL.revokeObjectURL(preview.url)
+    this.previews.delete(slot)
+    this.snapshot = { ...this.snapshot, previewingSlots: [...this.previews.keys()] }
+    this.publish()
+  }
+
+  private stopPreviews() { [...this.previews.keys()].forEach((slot) => this.stopPreview(slot)) }
 
   getAudioNode(): AudioNode {
     if (!this.limiter) throw new Error('Synthplant is not active')
@@ -426,6 +475,7 @@ export class SynthPlantSource implements AudioSource {
 
   private publish() { this.listeners.forEach((listener) => listener()) }
   private isAudioFile(file: File) { return file.type.startsWith('audio/') || /\.(wav|wave|mp3|m4a|aac|aif|aiff|ogg|flac|webm)$/i.test(file.name) }
+  private sameFile(a: File, b: File) { return a.name === b.name && a.size === b.size && a.lastModified === b.lastModified }
 
   private createTrack(file: File, slot: number, random: () => number): SynthPlantTrack {
     return { id: `${slot}:${file.name}:${file.size}:${file.lastModified}`, slot, name: file.name.replace(/\.[^.]+$/, ''), gain: 0.58 + random() * 0.18, rate: 0.86 + random() * 0.28, pan: random() * 1.2 - 0.6, delay: slot % 3 === 1 ? 0.18 : 0.04, reverb: slot % 2 ? 0.2 : 0.1, grain: slot % 3 === 2 ? 0.22 : 0, enabled: true,
