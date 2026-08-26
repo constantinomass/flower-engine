@@ -2,8 +2,8 @@ import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import type { AudioPlantController } from '../../app/AudioPlantController'
-import type { VideoLayerState, VideoProcessSettings } from '../../types/video'
-import { videoLayerEngine } from '../../video/VideoLayerEngine'
+import type { VideoProcessSettings } from '../../types/video'
+import { videoMixBus } from '../../video/VideoMixBus'
 import { useVideoLayers } from '../../video/useVideoLayers'
 
 const vertexShader = `
@@ -51,47 +51,35 @@ void main() {
     colour = floor(colour * levels) / levels;
   }
   colour *= 1.0 - uScanlines * (0.08 + 0.08 * sin(vUv.y * 900.0 + uTime * 5.0));
-  float reactiveAlpha = uOpacity * (1.0 + uAudio * uReactivity * 0.28);
+  float reactiveAlpha = centre.a * uOpacity * (1.0 + uAudio * uReactivity * 0.28);
   gl_FragColor = vec4(colour, clamp(reactiveAlpha, 0.0, 1.0));
 }`
 
-function blendConfiguration(mode: VideoLayerState['blendMode']): Partial<THREE.ShaderMaterialParameters> {
-  if (mode === 'add') return { blending: THREE.AdditiveBlending }
-  if (mode === 'multiply') return { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor }
-  if (mode === 'screen') return { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcColorFactor }
-  if (mode === 'subtract') return { blending: THREE.CustomBlending, blendEquation: THREE.ReverseSubtractEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }
-  if (mode === 'darken') return { blending: THREE.CustomBlending, blendEquation: THREE.MinEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }
-  if (mode === 'lighten') return { blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }
-  if (mode === 'exclusion') return { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneMinusDstColorFactor, blendDst: THREE.OneMinusSrcColorFactor }
-  return { blending: THREE.NormalBlending }
-}
-
 export function VideoLayerCompositor({ controller }: { controller: AudioPlantController }) {
   const snapshot = useVideoLayers()
-  const visible = snapshot.layers.filter((layer) => layer.visible && layer.outputEnabled && (snapshot.compositeMode === 'merged' || layer.id === snapshot.activeLayerId))
-  return <group name="video-layer-compositor">
-    {visible.map((layer, index) => <VideoSurface key={layer.id} layer={layer} processes={snapshot.processes} index={index} controller={controller} />)}
-  </group>
+  const routed = snapshot.layers.filter((layer) => layer.visible && layer.outputEnabled && (snapshot.compositeMode === 'merged' || layer.id === snapshot.activeLayerId))
+  const reactivity = routed.length ? routed.reduce((total, layer) => total + layer.reactivity, 0) / routed.length : 0
+  return routed.length ? <MixedVideoSurface processes={snapshot.processes} reactivity={reactivity} controller={controller} /> : null
 }
 
-function VideoSurface({ layer, processes, index, controller }: { layer: VideoLayerState; processes: VideoProcessSettings; index: number; controller: AudioPlantController }) {
+function MixedVideoSurface({ processes, reactivity, controller }: { processes: VideoProcessSettings; reactivity: number; controller: AudioPlantController }) {
   const mesh = useRef<THREE.Mesh>(null)
+  const renderedMixRevision = useRef(-1)
   const cameraDirection = useMemo(() => new THREE.Vector3(), [])
   const plantOrigin = useMemo(() => new THREE.Vector3(), [])
-  const media = videoLayerEngine.getMediaElement(layer.id)
+  const mixCanvas = useMemo(() => videoMixBus.getCanvas(), [])
   const texture = useMemo(() => {
-    if (!media) return undefined
-    const value = media instanceof HTMLVideoElement ? new THREE.VideoTexture(media) : new THREE.Texture(media)
+    const value = new THREE.CanvasTexture(mixCanvas)
     value.colorSpace = THREE.SRGBColorSpace
     value.minFilter = THREE.LinearFilter
     value.magFilter = THREE.LinearFilter
     value.generateMipmaps = false
     value.needsUpdate = true
     return value
-  }, [media])
-  const material = useMemo(() => texture ? new THREE.ShaderMaterial({
+  }, [mixCanvas])
+  const material = useMemo(() => new THREE.ShaderMaterial({
     uniforms: {
-      uVideo: { value: texture }, uTime: { value: 0 }, uAudio: { value: 0 }, uPulse: { value: 0 }, uOpacity: { value: layer.opacity }, uReactivity: { value: layer.reactivity },
+      uVideo: { value: texture }, uTime: { value: 0 }, uAudio: { value: 0 }, uPulse: { value: 0 }, uOpacity: { value: 1 }, uReactivity: { value: reactivity },
       uDistortion: { value: processes.distortion }, uChromatic: { value: processes.chromaticShift }, uScanlines: { value: processes.scanlines }, uKaleidoscope: { value: processes.kaleidoscope }, uPosterize: { value: processes.posterize },
     },
     vertexShader,
@@ -100,31 +88,33 @@ function VideoSurface({ layer, processes, index, controller }: { layer: VideoLay
     depthWrite: false,
     depthTest: true,
     toneMapped: false,
-    ...blendConfiguration(layer.blendMode),
-  }) : undefined, [texture, layer.blendMode])
+  }), [texture])
 
   useEffect(() => () => texture?.dispose(), [texture])
   useEffect(() => () => material?.dispose(), [material])
   useEffect(() => {
-    if (!material) return
-    material.uniforms.uOpacity.value = layer.opacity
-    material.uniforms.uReactivity.value = layer.reactivity
+    material.uniforms.uReactivity.value = reactivity
     material.uniforms.uDistortion.value = processes.distortion
     material.uniforms.uChromatic.value = processes.chromaticShift
     material.uniforms.uScanlines.value = processes.scanlines
     material.uniforms.uKaleidoscope.value = processes.kaleidoscope
     material.uniforms.uPosterize.value = processes.posterize
-  }, [material, layer.opacity, layer.reactivity, processes])
+  }, [material, reactivity, processes])
 
   useFrame(({ clock, camera, size }) => {
-    if (!material || !mesh.current) return
+    if (!mesh.current) return
     const reactive = controller.getReactive()
+    videoMixBus.render(performance.now(), reactive.luminosity)
+    const mixRevision = videoMixBus.getRevision()
+    if (renderedMixRevision.current !== mixRevision) {
+      renderedMixRevision.current = mixRevision
+      texture.needsUpdate = true
+    }
     material.uniforms.uTime.value = clock.elapsedTime
     material.uniforms.uAudio.value = reactive.luminosity
     material.uniforms.uPulse.value = reactive.pulse
-    if (layer.mediaKind === 'gif' && layer.playing && texture) texture.needsUpdate = true
-    const expansion = 1 + reactive.displacement * layer.reactivity * 0.025
-    const distance = camera.position.distanceTo(plantOrigin) + 2.35 - index * 0.002
+    const expansion = 1 + reactive.displacement * reactivity * 0.025
+    const distance = camera.position.distanceTo(plantOrigin) + 2.35
     camera.getWorldDirection(cameraDirection)
     mesh.current.position.copy(camera.position).addScaledVector(cameraDirection, distance)
     mesh.current.quaternion.copy(camera.quaternion)
@@ -133,8 +123,7 @@ function VideoSurface({ layer, processes, index, controller }: { layer: VideoLay
     mesh.current.scale.set(height * (size.width / Math.max(1, size.height)) * expansion, height * expansion, 1)
   })
 
-  if (!material) return null
-  return <mesh ref={mesh} renderOrder={-100 + index} frustumCulled={false}>
+  return <mesh ref={mesh} renderOrder={-100} frustumCulled={false}>
     <planeGeometry args={[1, 1]} />
     <primitive object={material} attach="material" />
   </mesh>

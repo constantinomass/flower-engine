@@ -3,7 +3,7 @@ import { videoLayerEngine } from '../../video/VideoLayerEngine'
 import { useVideoLayers } from '../../video/useVideoLayers'
 import { videoOutputRouter } from '../../video/VideoOutputRouter'
 import { useVideoOutput } from '../../video/useVideoOutput'
-import { LayerMediaBox, ProgramPreviewCanvas, SourceVideoPreview } from './VideoPreviewCanvas'
+import { LayerMediaBox, ProgramPreviewCanvas, SourceVideoPreview, VideoMixPreviewCanvas } from './VideoPreviewCanvas'
 import type { VideoBlendMode } from '../../types/video'
 
 const processControls = [
@@ -23,11 +23,13 @@ export function VideoLabSection() {
   const addFiles = (files: FileList | File[]) => videoLayerEngine.addFiles(Array.from(files))
   const drop = (event: DragEvent<HTMLElement>) => { event.preventDefault(); setDragging(false); addFiles(event.dataTransfer.files) }
   const activeLayer = snapshot.layers.find((layer) => layer.id === snapshot.activeLayerId)
+  const mixedLayers = snapshot.layers.filter((layer) => layer.visible && layer.outputEnabled && (snapshot.compositeMode === 'merged' || layer.id === snapshot.activeLayerId))
   const displayLayers = [...snapshot.layers].reverse()
   return <section className="lab-section video-lab-section">
-    <p className="eyebrow">VIDEO LAB · GPU COMPOSITOR</p>
+    <p className="eyebrow">VIDEO LAB · LIVE MODULE MIXER</p>
     <div className="video-output-console">
       <figure><figcaption><span>PREVIEW · ACTIVE SOURCE</span><b>{activeLayer?.name ?? 'NO INPUT'}</b></figcaption>{activeLayer ? <SourceVideoPreview layerId={activeLayer.id} /> : <div className="video-monitor-empty">SELECT A VIDEO LAYER</div>}</figure>
+      <figure className="mix-monitor"><figcaption><span>VIDEO MIX · LIVE BUS</span><b>{mixedLayers.length} MODULES</b></figcaption><VideoMixPreviewCanvas /></figure>
       <figure className="program-monitor"><figcaption><span>MAIN PREVIEW · PRODUCER FEED</span><b>{output.programOpen ? 'LIVE' : output.canvasReady ? 'READY' : 'WAITING'}</b></figcaption><ProgramPreviewCanvas /></figure>
     </div>
     <div className="video-routing-actions"><button disabled={!activeLayer} onClick={() => videoLayerEngine.takeActiveToOutput()}>SEND ACTIVE → MAIN + PRODUCER</button><button disabled={!snapshot.layers.some((layer) => layer.visible)} onClick={() => videoLayerEngine.sendVisibleToOutput()}>SEND VISIBLE → MAIN + PRODUCER</button><button disabled={!snapshot.layers.some((layer) => layer.outputEnabled)} onClick={() => videoLayerEngine.clearOutput()}>CLEAR MAIN + PRODUCER</button><button className={output.programOpen ? 'active' : ''} disabled={!output.canvasReady} onClick={() => void (output.programOpen ? videoOutputRouter.closeProgram() : videoOutputRouter.openProgram())}>{output.programOpen ? '■ CLOSE PRODUCER' : '↗ OPEN PRODUCER'}</button></div>
@@ -50,6 +52,7 @@ export function VideoLabSection() {
       <label className="video-switch"><input type="checkbox" checked={snapshot.loop} onChange={(event) => videoLayerEngine.setLoop(event.target.checked)} /><i /><span>LOOP</span></label>
     </div>
     <div className="video-layer-list">
+      <div className="video-mixer-heading"><strong>VIDEO MODULE MIXER</strong><small>TOP LAYER FIRST · MODULES → LIVE BUS → PLANT BACKGROUND</small></div>
       {displayLayers.map((layer, index) => {
         const stackIndex = snapshot.layers.findIndex((entry) => entry.id === layer.id)
         return <article key={layer.id} className={`${snapshot.activeLayerId === layer.id ? 'active ' : ''}${layer.playing ? 'playing ' : ''}${layer.visible ? '' : 'layer-hidden'}`} onClick={() => videoLayerEngine.setActiveLayer(layer.id)}>

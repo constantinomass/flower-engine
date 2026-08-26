@@ -10,8 +10,11 @@ native decoding · transport · loop · phase sync
         ↓
 typed VideoEngineSnapshot
         ↓
+VideoMixBus
+live 30 Hz module blend · one shared 960×540 canvas
+        ↓
 VideoLayerCompositor
-VideoTexture · shader processes · blend
+one CanvasTexture · shader processes
         ↓
 Three.js scene behind the organism
         ↓
@@ -25,7 +28,8 @@ admin preview · clean producer window
 - Animated GIF layers use the browser image decoder and a single refreshable GPU texture, not a video decoder.
 - A maximum of four layers bounds decoder and GPU texture pressure.
 - Video frame time never enters React state.
-- Three `VideoTexture` parameters are updated by the browser/Three.js path.
+- All routed native decoders feed one bounded 960×540 mix surface at 30 Hz.
+- The LAB mix monitor and plant background share that surface; no decoder is duplicated.
 - Audio-reactive uniforms are mutated inside `useFrame`, outside reconciliation.
 - Phase drift is checked at 500 ms, not per render frame.
 - Paused or hidden layers remain user-controlled; only visible layers create render surfaces.
@@ -39,9 +43,9 @@ Synchronized mode aligns playing layers to the first playing layer using duratio
 
 The LAB layer stack follows image-editor ordering: the visually highest layer appears at the top of the list, arrow controls change stacking order, and an eye control changes visibility without stopping or deleting media. Supported GPU blend modes are Normal, Multiply, Screen, Linear Dodge/Add, Subtract, Darken, Lighten, and Exclusion.
 
-Output routing is explicit. Every layer owns an `outputEnabled` send independent of source selection and transport. `TAKE ACTIVE → MAIN`, `SEND VISIBLE → MAIN`, and `CLEAR MAIN OUT` provide fast switching; the per-layer `SEND/OUT` button provides individual routing. The embedded Main preview and external producer window consume the same final canvas, so a routed layer reaches both without duplicate decoding or rendering.
+Output routing is explicit. Every layer owns an `outputEnabled` send independent of source selection and transport. `SEND ACTIVE → MAIN + PRODUCER`, `SEND VISIBLE → MAIN + PRODUCER`, and `CLEAR MAIN + PRODUCER` provide fast switching; the per-layer `SEND/OUT` button provides individual routing. The live Mix monitor consumes the shared mix canvas. The plant background, embedded Main preview, and external Producer window then consume the same final Three.js canvas, so a routed layer reaches every output without duplicate decoding.
 
-`AUTO PREVIEW` controls only whether newly imported media starts automatically. Manual Play always waits for the first decoded frame and starts the native element even when auto-preview is disabled.
+`AUTO PREVIEW` controls only whether newly imported media starts automatically. Manual Play always waits for the first decoded frame and starts the native element even when auto-preview is disabled. Every moving decoded frame is redrawn into the mix bus; paused modules contribute their held frame.
 
 Each layer row hosts its existing native video/image element, so its media box runs at source cadence without creating a second decoder. The selected-source and admin Program monitors mirror at 24 and 20 FPS respectively; the external producer output remains a 60 FPS capture of the final Three canvas. Video surfaces are camera-following background planes, so orbiting or zooming the plant cannot leave Program playback outside the camera view.
 

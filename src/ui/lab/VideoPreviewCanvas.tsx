@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { videoLayerEngine } from '../../video/VideoLayerEngine'
+import { videoMixBus } from '../../video/VideoMixBus'
 import { videoOutputRouter } from '../../video/VideoOutputRouter'
 
 const SOURCE_PREVIEW_INTERVAL = 1000 / 24
@@ -49,6 +50,27 @@ export function LayerMediaBox({ layerId }: { layerId: string }) {
     return () => { if (media.parentElement === target) target.removeChild(media) }
   }, [layerId])
   return <div ref={host} className="video-layer-media-box" />
+}
+
+export function VideoMixPreviewCanvas() {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    let timer = 0
+    let active = true
+    const draw = () => {
+      const target = canvas.current
+      videoMixBus.render(performance.now())
+      const source = videoMixBus.getCanvas()
+      if (target) {
+        const context = target.getContext('2d', { alpha: false })
+        if (context) { context.fillStyle = '#000'; context.fillRect(0, 0, target.width, target.height); context.drawImage(source, 0, 0, target.width, target.height) }
+      }
+      if (active) timer = window.setTimeout(draw, SOURCE_PREVIEW_INTERVAL)
+    }
+    draw()
+    return () => { active = false; window.clearTimeout(timer) }
+  }, [])
+  return <canvas ref={canvas} width="320" height="180" />
 }
 
 export function ProgramPreviewCanvas() {
