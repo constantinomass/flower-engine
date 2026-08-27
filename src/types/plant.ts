@@ -1,3 +1,5 @@
+import type { MusicClassification } from './audio'
+
 export type Vec3 = [number, number, number]
 export type OrganType = 'root' | 'stem' | 'branch' | 'leaf' | 'flower' | 'mutation'
 
@@ -77,6 +79,8 @@ export interface ListeningSession {
   durationSeconds: number
   observationCount: number
   meanEnergy: number
+  classification?: MusicClassification
+  aesthetic?: AestheticVector
 }
 
 export interface PlantMemory {

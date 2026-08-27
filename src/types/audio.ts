@@ -40,10 +40,13 @@ export interface SemanticAudioFeatures {
   overallEnergy: number
 }
 
+export type MusicCategory = 'ambient' | 'rhythmic-electronic' | 'organic-acoustic' | 'noise-industrial' | 'melodic-tonal'
+
 export interface MusicClassification {
-  category: 'ambient' | 'rhythmic-electronic' | 'organic-acoustic' | 'noise-industrial' | 'melodic-tonal' | 'hybrid'
+  category: MusicCategory | 'hybrid'
   confidence: number
   tags: string[]
+  affinities: Record<MusicCategory, number>
 }
 
 export interface AudioFeatureSummary extends Omit<AudioFrame, 'timestamp'> {

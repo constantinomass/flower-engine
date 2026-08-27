@@ -10,6 +10,7 @@ import { abletonMidiLink } from '../../integrations/ableton/AbletonMidiLink'
 import { abletonCvLink } from '../../integrations/ableton/AbletonCvLink'
 import { defaultLabAppearance, type LabAppearanceSettings } from '../../types/lab'
 import { RareElementFoundation } from './RareElementFoundation'
+import { AestheticEarthCore } from './AestheticEarthCore'
 
 interface Wing {
   angle: number
@@ -362,9 +363,7 @@ export function HybridOrganism({ plant, controller, settings, displayScale, appe
       <ParticleFlowers wings={wings} controller={controller} settings={settings} appearance={appearance} />
       <ElectricArcs wings={wings} controller={controller} settings={settings} />
       <group ref={heart} position={[0, 0.08, 0]}>
-        <mesh><sphereGeometry args={[0.23, 24, 16]} /><meshPhysicalMaterial color="#362943" emissive="#9a6fbc" emissiveIntensity={0.46} roughness={0.18} transmission={0.22} thickness={1.2} clearcoat={1} /></mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.36, 0.012, 6, 48]} /><meshBasicMaterial color="#cfff88" transparent opacity={0.65} /></mesh>
-        <mesh rotation={[0.7, 0.3, 0]}><torusGeometry args={[0.3, 0.009, 6, 40]} /><meshBasicMaterial color="#c5a5dc" transparent opacity={0.55} /></mesh>
+        <AestheticEarthCore controller={controller} />
       </group>
       <group ref={cage} position={[0, 0.08, 0]}>
         <mesh scale={[(0.72 + maturity * 0.2) * appearance.cageScale, (1.12 + maturity * 0.25) * appearance.cageScale, (0.72 + maturity * 0.2) * appearance.cageScale]}><icosahedronGeometry args={[1, 2]} /><meshBasicMaterial color="#7f9b88" wireframe transparent opacity={appearance.cageOpacity} depthWrite={false} /></mesh>

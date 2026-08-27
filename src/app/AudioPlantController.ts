@@ -1,6 +1,5 @@
 import { AudioEngine } from '../audio/audioEngine'
-import type { AudioFrame, AudioSource, ReactiveVisualState } from '../types/audio'
-import type { MusicClassification } from '../types/audio'
+import type { AudioFrame, AudioSource, MusicCategory, MusicClassification, ReactiveVisualState } from '../types/audio'
 import { dormantReactiveState } from '../types/audio'
 import type { AppEvents } from '../types/events'
 import type { ListeningSession, PlantMind } from '../types/plant'
@@ -14,6 +13,9 @@ import { PlantRepository } from '../storage/indexedDb/plantDatabase'
 import { TypedEventBus } from '../utils/eventBus'
 import { BiologicalClockScheduler } from '../plant/runtime/biologicalClocks'
 import { resolvePlantBehaviourState, type PlantBehaviourState } from '../plant/runtime/plantStateMachine'
+
+const musicCategories: MusicCategory[] = ['ambient', 'rhythmic-electronic', 'organic-acoustic', 'noise-industrial', 'melodic-tonal']
+const emptyAffinities = (): Record<MusicCategory, number> => ({ ambient: 0, 'rhythmic-electronic': 0, 'organic-acoustic': 0, 'noise-industrial': 0, 'melodic-tonal': 0 })
 
 export interface AppSnapshot {
   plant: PlantMind
@@ -44,6 +46,9 @@ export class AudioPlantController {
   private saveTimer?: number
   private previewBase?: PlantMind
   private lastClassificationAt = 0
+  private sessionAffinitySums = emptyAffinities()
+  private sessionClassificationSamples = 0
+  private sessionTagCounts = new Map<string, number>()
   private clocks = new BiologicalClockScheduler()
 
   constructor() {
@@ -71,13 +76,22 @@ export class AudioPlantController {
   async start(source: AudioSource): Promise<void> {
     try {
       if (this.previewBase) this.exitPreview()
+      if (this.currentSession) {
+        this.finaliseCurrentSession()
+        await this.save()
+      }
       await this.audio.start(source)
       const now = new Date().toISOString()
       this.currentSession = { id: crypto.randomUUID(), sourceType: source.type, sourceLabel: source.label, startedAt: now, durationSeconds: 0, observationCount: 0, meanEnergy: 0 }
       this.sessionEnergy = 0
+      this.sessionAffinitySums = emptyAffinities()
+      this.sessionClassificationSamples = 0
+      this.sessionTagCounts.clear()
       this.snapshot.feeding = true
       this.snapshot.behaviourState = 'listening'
       this.snapshot.sourceLabel = source.label
+      this.snapshot.lastFrame = undefined
+      this.snapshot.classification = undefined
       this.snapshot.error = undefined
       this.bus.emit('SESSION_STARTED', this.currentSession)
       this.publish()
@@ -109,18 +123,35 @@ export class AudioPlantController {
 
   async stop(): Promise<void> {
     await this.audio.stop()
-    if (this.currentSession) {
-      this.currentSession.endedAt = new Date().toISOString()
-      this.currentSession.meanEnergy = this.currentSession.observationCount ? this.sessionEnergy / this.currentSession.observationCount : 0
-      if (this.currentSession.durationSeconds > 1) this.snapshot.plant.listeningHistory.push(this.currentSession)
-      this.bus.emit('SESSION_ENDED', this.currentSession)
-    }
-    this.currentSession = undefined
+    this.finaliseCurrentSession()
     this.snapshot.feeding = false
     this.snapshot.behaviourState = 'idle'
     this.snapshot.sourceLabel = undefined
     await this.save()
     this.publish()
+  }
+
+  private finaliseCurrentSession(): void {
+    if (!this.currentSession) return
+    this.currentSession.endedAt = new Date().toISOString()
+    this.currentSession.meanEnergy = this.currentSession.observationCount ? this.sessionEnergy / this.currentSession.observationCount : 0
+    this.currentSession.classification = this.aggregateSessionClassification() ?? this.snapshot.classification
+    if (this.currentSession.classification) this.snapshot.classification = this.currentSession.classification
+    if (this.snapshot.lastFrame) this.currentSession.aesthetic = inferAesthetic(this.snapshot.lastFrame)
+    if (this.currentSession.durationSeconds > 1) this.snapshot.plant.listeningHistory.push(this.currentSession)
+    this.bus.emit('SESSION_ENDED', this.currentSession)
+    this.currentSession = undefined
+  }
+
+  private aggregateSessionClassification(): MusicClassification | undefined {
+    if (!this.sessionClassificationSamples) return undefined
+    const affinities = emptyAffinities()
+    musicCategories.forEach((category) => { affinities[category] = this.sessionAffinitySums[category] / this.sessionClassificationSamples })
+    const ranked = [...musicCategories].sort((a, b) => affinities[b] - affinities[a])
+    const separation = affinities[ranked[0]] - affinities[ranked[1]]
+    const category = separation < 0.08 ? 'hybrid' as const : ranked[0]
+    const tags = [...this.sessionTagCounts].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([tag]) => tag)
+    return { category, confidence: Math.min(1, 0.38 + separation * 1.8), tags, affinities }
   }
 
   setDebug(debug: boolean): void { this.snapshot.debug = debug; this.publish() }
@@ -195,7 +226,11 @@ export class AudioPlantController {
       stress: frame.semantic.spectralFlux * frame.flatness,
     })
     if (now - this.lastClassificationAt > 1200) {
-      this.snapshot.classification = classifyMusic(frame)
+      const classification = classifyMusic(frame)
+      this.snapshot.classification = classification
+      musicCategories.forEach((category) => { this.sessionAffinitySums[category] += classification.affinities[category] })
+      classification.tags.forEach((tag) => this.sessionTagCounts.set(tag, (this.sessionTagCounts.get(tag) ?? 0) + 1))
+      this.sessionClassificationSamples += 1
       this.lastClassificationAt = now
     }
     if (this.currentSession) {
