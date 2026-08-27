@@ -17,6 +17,7 @@ class MicTempoMatcher {
   private waveform = new Float32Array(1024)
   private timer?: number
   private floor = 0.008
+  private previousRms = 0
   private lastOnsetAt = 0
   private intervals: number[] = []
   private listeners = new Set<() => void>()
@@ -28,7 +29,8 @@ class MicTempoMatcher {
   async start(sharedStream?: MediaStream) {
     if (!sharedStream && !navigator.mediaDevices?.getUserMedia) { this.update({ ...this.snapshot, status: 'unsupported', message: 'MICROPHONE UNAVAILABLE' }); return }
     await this.stop()
-    this.update({ ...this.snapshot, status: 'requesting', bpm: 0, confidence: 0, pulseCount: 0, lastPulseAt: 0, beatPeriodMs: 0, message: 'REQUESTING BUILT-IN MIC' })
+    const initialBpm = this.snapshot.bpm || 120
+    this.update({ ...this.snapshot, status: 'requesting', bpm: initialBpm, confidence: 0, pulseCount: 0, lastPulseAt: 0, beatPeriodMs: 60000 / initialBpm, message: 'REQUESTING BUILT-IN MIC' })
     try {
       this.stream = sharedStream ?? await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
       this.ownsStream = !sharedStream
@@ -40,9 +42,10 @@ class MicTempoMatcher {
       this.analyser.smoothingTimeConstant = 0
       this.source.connect(this.analyser)
       this.floor = 0.008
+      this.previousRms = 0
       this.lastOnsetAt = 0
       this.intervals = []
-      this.update({ status: 'listening', bpm: 0, confidence: 0, pulseCount: 0, lastPulseAt: 0, beatPeriodMs: 0, message: 'LISTENING FOR PULSES' })
+      this.update({ status: 'listening', bpm: initialBpm, confidence: 0, pulseCount: 0, lastPulseAt: 0, beatPeriodMs: 60000 / initialBpm, message: 'CALIBRATING TEMPO · LIVE ESTIMATE' })
       this.tick()
     } catch { await this.stop(); this.update({ status: 'error', bpm: 0, confidence: 0, pulseCount: 0, lastPulseAt: 0, beatPeriodMs: 0, message: 'MIC PERMISSION DENIED' }) }
   }
@@ -67,13 +70,15 @@ class MicTempoMatcher {
     let squared = 0
     for (const sample of this.waveform) squared += sample * sample
     const rms = Math.sqrt(squared / this.waveform.length)
+    const rise = rms - this.previousRms
+    this.previousRms += (rms - this.previousRms) * 0.42
     this.floor += (rms - this.floor) * (rms < this.floor ? 0.08 : 0.006)
     const now = performance.now()
-    const onset = rms > Math.max(0.018, this.floor * 1.7) && now - this.lastOnsetAt > 250
+    const onset = rms > Math.max(0.012, this.floor * 1.16) && rise > Math.max(0.0012, this.floor * 0.1) && now - this.lastOnsetAt > 250
     if (!onset && this.lastOnsetAt && now - this.lastOnsetAt > 2400 && this.snapshot.status === 'locked') {
       this.lastOnsetAt = 0
-      this.intervals = []
-      this.update({ ...this.snapshot, status: 'listening', confidence: 0, message: 'TEMPO LOST · SCANNING' })
+      this.intervals = this.intervals.slice(-4)
+      this.update({ ...this.snapshot, status: 'listening', confidence: Math.min(this.snapshot.confidence, 0.18), message: `HOLDING ${this.snapshot.bpm} BPM · SCANNING` })
     }
     if (onset) {
       if (this.lastOnsetAt) {

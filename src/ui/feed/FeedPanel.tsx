@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { MicrophoneSource } from '../../audio/sources/MicrophoneSource'
 import { FileSource } from '../../audio/sources/FileSource'
 import { controller } from '../../app/AudioPlantController'
@@ -77,11 +77,27 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
   const folderInput = useRef<HTMLInputElement>(null)
   const pendingSlot = useRef(0)
   const pendingDroneSlot = useRef(0)
+  const stepPaint = useRef<{ pointerId: number; trackId: string; active: boolean; visited: Set<number>; row: HTMLElement } | undefined>(undefined)
   const synth = useSynthPlant()
   const drone = useDroneSource()
   const [mediaDrag, setMediaDrag] = useState<'synth' | 'drone'>()
   const [view, setView] = useState<'menu' | 'live' | 'synth' | 'drone'>(() => sourceLabel?.includes('Live listening') || sourceLabel === 'Microphone' ? 'live' : sourceLabel?.includes('Step sampler') || sourceLabel?.startsWith('Plant Synth Engine') ? 'synth' : sourceLabel?.includes('Drone bank') ? 'drone' : 'menu')
-  useEffect(() => () => { void micTempoMatcher.stop() }, [])
+  useEffect(() => {
+    const finishPaint = (event: PointerEvent) => {
+      const paint = stepPaint.current
+      if (!paint || event.pointerId !== paint.pointerId) return
+      paint.row.classList.remove('painting')
+      stepPaint.current = undefined
+    }
+    window.addEventListener('pointerup', finishPaint)
+    window.addEventListener('pointercancel', finishPaint)
+    return () => {
+      window.removeEventListener('pointerup', finishPaint)
+      window.removeEventListener('pointercancel', finishPaint)
+      stepPaint.current?.row.classList.remove('painting')
+      void micTempoMatcher.stop()
+    }
+  }, [])
   const ensureAudibleSynthClock = () => {
     // Loading and local PLAY must remain audible when a previously armed Live
     // clock is no longer transmitting. A running Live transport stays master.
@@ -208,6 +224,26 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
   }
   const dragMedia = (target: 'synth' | 'drone', event: DragEvent<HTMLElement>) => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setMediaDrag(target) }
   const leaveMedia = (event: DragEvent<HTMLElement>) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setMediaDrag(undefined) }
+  const beginStepPaint = (event: ReactPointerEvent<HTMLButtonElement>, track: SynthPlantTrack, step: number) => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    const row = event.currentTarget.closest<HTMLElement>('.sequence-row')
+    if (!row) return
+    const active = !track.steps[step]
+    row.classList.add('painting')
+    stepPaint.current = { pointerId: event.pointerId, trackId: track.id, active, visited: new Set([step]), row }
+    synthPlantSource.setStep(track.id, step, active)
+  }
+  const continueStepPaint = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const paint = stepPaint.current
+    if (!paint || event.pointerId !== paint.pointerId) return
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLButtonElement>('[data-sequence-step]')
+    if (!target || target.dataset.trackId !== paint.trackId || target.disabled) return
+    const step = Number(target.dataset.sequenceStep)
+    if (!Number.isInteger(step) || paint.visited.has(step)) return
+    paint.visited.add(step)
+    synthPlantSource.setStep(paint.trackId, step, paint.active)
+  }
   const showSynth = view === 'synth'
   const showDrone = view === 'drone'
   const showLive = view === 'live'
@@ -257,7 +293,7 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
             <div className="sequence-banks">
               {Array.from({ length: Math.max(1, Math.ceil(synth.sequenceLength / BANK_SIZE)) }, (_, bank) => <div className="sequence-bank" key={bank}>
                 <div className="bank-title"><b>AREA {String.fromCharCode(65 + bank)}</b><span>{bank * BANK_SIZE + 1}—{(bank + 1) * BANK_SIZE}</span></div>
-                <div className="sequence-grid">
+                <div className="sequence-grid" onPointerMove={continueStepPaint}>
                   {slots.map((track, voice) => <div className={`sequence-row${track?.enabled ? '' : ' disabled'}`} key={track?.id ?? `sequence-${bank}-empty-${voice}`}>
                     <b title={track?.name}>{String(voice + 1).padStart(2, '0')} {track ? track.name : 'EMPTY'}</b>
                     {Array.from({ length: BANK_SIZE }, (_, localStep) => {
@@ -267,8 +303,11 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
                         key={step}
                         disabled={!available}
                         aria-label={`Voice ${voice + 1}, step ${step + 1}`}
+                        data-track-id={track?.id}
+                        data-sequence-step={step}
                         className={`${track?.steps[step] ? 'active ' : ''}${synth.currentStep === step ? 'current ' : ''}${localStep % 4 === 0 ? 'beat' : ''}`}
-                        onClick={() => track && synthPlantSource.toggleStep(track.id, step)}
+                        onPointerDown={(event) => track && beginStepPaint(event, track, step)}
+                        onKeyDown={(event) => { if (track && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); synthPlantSource.toggleStep(track.id, step) } }}
                       ><span>{step + 1}</span></button>
                     })}
                   </div>)}

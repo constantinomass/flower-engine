@@ -366,7 +366,15 @@ export class SynthPlantSource implements AudioSource {
   }
 
   toggleStep(trackId: string, step: number) {
-    this.snapshot = { ...this.snapshot, tracks: this.snapshot.tracks.map((track) => track.id === trackId ? { ...track, steps: track.steps.map((active, index) => index === step ? !active : active) } : track) }
+    const track = this.snapshot.tracks.find((entry) => entry.id === trackId)
+    if (track && step >= 0 && step < STEP_COUNT) this.setStep(trackId, step, !track.steps[step])
+  }
+
+  setStep(trackId: string, step: number, active: boolean) {
+    if (step < 0 || step >= STEP_COUNT) return
+    const track = this.snapshot.tracks.find((entry) => entry.id === trackId)
+    if (!track || track.steps[step] === active) return
+    this.snapshot = { ...this.snapshot, tracks: this.snapshot.tracks.map((entry) => entry.id === trackId ? { ...entry, steps: entry.steps.map((current, index) => index === step ? active : current) } : entry) }
     this.publish()
   }
 

@@ -236,6 +236,18 @@ button { font: inherit; color: inherit; }
 @media (max-width:850px) { .live-io-grid{grid-template-columns:155px 1fr}.live-io-monitor{grid-column:1/-1;border-left:0;border-top:1px solid rgba(198,239,167,.13)}.live-listening-radar.compact .radar-tempo-screen{grid-template-columns:1fr} }
 @media (max-width:620px) { .live-io-grid{grid-template-columns:1fr}.live-io-controls{border-right:0;border-bottom:1px solid rgba(198,239,167,.13)}.live-io-stage{min-height:280px}.live-listening-panel{padding:20px}.live-listening-radar.compact .radar-display{grid-template-columns:130px 1fr}.live-listening-radar.compact .radar-display svg{width:130px} }
 
+/* Step paint gesture and high-contrast matrix typography */
+.sequence-row { position:relative; }
+.sequence-row.painting::after { content:"";position:absolute;z-index:4;left:107px;right:0;top:50%;height:1px;background:linear-gradient(90deg,rgba(190,255,105,.18),#c4ff76,rgba(208,166,232,.55));box-shadow:0 0 6px rgba(190,255,105,.48);pointer-events:none; }
+.sequence-row > b { position:relative;z-index:5;color:rgba(255,255,255,.94)!important;font-size:7px;font-weight:500;text-shadow:0 1px 3px #000; }
+.bank-title { color:#e2bdf5!important;font-size:7px;font-weight:500;text-shadow:0 1px 3px #000; }.bank-title b,.bank-title span { color:inherit!important;opacity:1; }
+.sequence-row > button { touch-action:none;user-select:none;background:rgba(7,12,9,.7)!important;border-color:rgba(236,255,225,.34)!important; }
+.sequence-row > button span { color:rgba(255,255,255,.9)!important;font-size:6px;font-weight:500;text-shadow:0 1px 2px #000; }
+.sequence-row > button.active { background:linear-gradient(145deg,#b7ef70,#cba2e2)!important;border-color:rgba(231,255,208,.82)!important; }
+.sequence-row > button.active span { color:#172014!important;font-weight:700;text-shadow:0 1px rgba(255,255,255,.35); }
+.sequence-row > button.current { outline:1px solid #fff;outline-offset:1px;box-shadow:0 0 0 2px rgba(205,158,231,.8),0 0 10px rgba(190,255,112,.48)!important; }
+.sequence-row.disabled { opacity:.68; }
+
 /* Final typography contract: interface copy remains white in every SET. */
 .set-alien { font-family:"Grand Gothic PF",Copperplate,"Palatino Linotype",serif; }
 .set-luxury,
