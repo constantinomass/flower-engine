@@ -17,6 +17,7 @@ import { RadarTempoMonitor } from './RadarTempoMonitor'
 import { LiveAudioWorkbench } from './LiveAudioWorkbench'
 import { AestheticInPanel } from './AestheticInPanel'
 import { AUDIO_FILE_ACCEPT, isSupportedAudioFile } from '../../audio/decoding/AudioFileDecoder'
+import { trackRecognitionEngine } from '../../recognition/TrackRecognitionEngine'
 
 const VOICE_COUNT = 6
 const BANK_SIZE = 16
@@ -109,6 +110,7 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
     if (!file) return
     await micTempoMatcher.stop()
     await controller.start(new FileSource(file))
+    void trackRecognitionEngine.recognizeFile(file)
     setView('aesthetic')
   }
   const liveFeeding = active && controller.audio.activeSource?.type === 'microphone'
@@ -123,7 +125,11 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
     if (controller.getSnapshot().feeding) await controller.stop()
     const source = new MicrophoneSource(undefined, 'Live listening · RADAR MIC')
     await controller.start(source)
-    if (controller.audio.activeSource === source) await micTempoMatcher.start(source.getMediaStream())
+    if (controller.audio.activeSource === source) {
+      const stream = source.getMediaStream()
+      await micTempoMatcher.start(stream)
+      if (stream) void trackRecognitionEngine.recognizeMicrophone(stream)
+    }
   }
   const stopLiveListening = async () => {
     await micTempoMatcher.stop()

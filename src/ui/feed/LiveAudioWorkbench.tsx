@@ -3,6 +3,7 @@ import { controller } from '../../app/AudioPlantController'
 import { micTempoMatcher } from '../../audio/tempo/MicTempoMatcher'
 import { useMicTempo } from '../../audio/tempo/useMicTempo'
 import { LiveListeningRadar } from './LiveListeningRadar'
+import { TrackRecognitionDisplay } from './TrackRecognitionDisplay'
 
 type VisualMode = 'rays' | 'orbital' | 'particles'
 
@@ -151,6 +152,7 @@ export function LiveAudioWorkbench({ active, microphoneActive, onStart, onStop, 
         <small>FFT 2048<br />SEMANTIC DSP<br />CANVAS 2D<br />60 FPS TARGET</small>
       </aside>
     </div>
+    <TrackRecognitionDisplay active={active} />
     <LiveListeningRadar feeding={microphoneActive} onStart={onStart} onStop={onStop} onStartRadar={onStartRadar} controls={false} />
   </div>
 }

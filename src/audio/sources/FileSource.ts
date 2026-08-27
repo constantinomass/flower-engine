@@ -31,6 +31,10 @@ export class FileSource implements AudioSource {
     return this.node
   }
 
+  getFile(): File {
+    return this.file
+  }
+
   dispose(): void {
     URL.revokeObjectURL(this.url)
   }

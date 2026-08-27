@@ -236,6 +236,31 @@ button { font: inherit; color: inherit; }
 @media (max-width:850px) { .live-io-grid{grid-template-columns:155px 1fr}.live-io-monitor{grid-column:1/-1;border-left:0;border-top:1px solid rgba(198,239,167,.13)}.live-listening-radar.compact .radar-tempo-screen{grid-template-columns:1fr} }
 @media (max-width:620px) { .live-io-grid{grid-template-columns:1fr}.live-io-controls{border-right:0;border-bottom:1px solid rgba(198,239,167,.13)}.live-io-stage{min-height:280px}.live-listening-panel{padding:20px}.live-listening-radar.compact .radar-display{grid-template-columns:130px 1fr}.live-listening-radar.compact .radar-display svg{width:130px} }
 
+/* Compact live track identity · local signature + optional catalogue provider */
+.track-recognition { margin:7px;border:1px solid rgba(198,239,167,.2);background:linear-gradient(112deg,rgba(5,11,8,.92),rgba(24,15,30,.84));font:6px ui-monospace,monospace;letter-spacing:.09em;overflow:hidden; }
+.track-recognition > header,.track-recognition > footer { min-height:27px;padding:0 10px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid rgba(206,241,180,.12);color:rgba(255,255,255,.52); }
+.track-recognition > header span { display:flex;align-items:center;gap:7px; }.track-recognition > header i { width:5px;height:5px;border-radius:50%;background:#717971; }
+.track-recognition.capturing > header i,.track-recognition.searching > header i,.track-recognition.signing > header i { background:#d2a9e7;box-shadow:0 0 7px rgba(210,169,231,.72);animation:breathe .75s infinite; }
+.track-recognition.matched > header i { background:#bdff6d;box-shadow:0 0 8px rgba(189,255,109,.75); }.track-recognition > header b { color:#bdff74!important;font-weight:400; }
+.track-recognition-main { display:grid;grid-template-columns:minmax(0,1fr) 92px 62px;gap:6px;padding:7px; }
+.track-ticker { min-width:0;height:33px;display:flex;align-items:center;overflow:hidden;border:1px solid rgba(202,241,175,.14);background:rgba(0,0,0,.23);mask-image:linear-gradient(90deg,transparent,#000 3%,#000 97%,transparent); }
+.track-ticker p { width:max-content;min-width:100%;margin:0;padding:0 10px;color:#fff!important;white-space:nowrap;font:8px ui-monospace,monospace;letter-spacing:.08em; }
+.track-ticker p.rolling { animation:track-identity-roll 11s ease-in-out 1.2s infinite alternate; }
+.track-recognition-main button,.track-recognition-config button { min-width:0;border:1px solid rgba(205,242,181,.17);background:rgba(255,255,255,.035);color:#fff;cursor:pointer;font:6px ui-monospace,monospace;letter-spacing:.07em; }
+.track-recognition-main button:hover,.track-recognition-main button.active,.track-recognition-config button.active { border-color:rgba(192,255,116,.48);background:rgba(184,255,103,.08);color:#c8ff83!important; }.track-recognition-main button:disabled { opacity:.28;cursor:default; }
+.track-data { display:grid;grid-template-columns:1.05fr 1.2fr .8fr .52fr .9fr .86fr;border-top:1px solid rgba(206,241,180,.1); }
+.track-data > span { min-width:0;display:grid;gap:4px;padding:7px 9px;border-right:1px solid rgba(206,241,180,.09);color:rgba(255,255,255,.38)!important; }
+.track-data > span:last-child { border-right:0; }.track-data b { overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff!important;font:7px ui-monospace,monospace;font-weight:400;letter-spacing:.05em; }
+.track-recognition > footer { min-height:24px;border-top:1px solid rgba(206,241,180,.1);border-bottom:0;color:rgba(255,255,255,.42); }.track-recognition > footer b { color:#d2ade5!important;font-weight:400; }
+.track-recognition-config { display:grid;grid-template-columns:minmax(0,1fr) 142px;gap:7px;padding:9px;border-top:1px solid rgba(206,241,180,.12);background:rgba(0,0,0,.2); }
+.track-recognition-config label { min-width:0;display:grid;grid-template-columns:143px minmax(120px,1fr) 50px;align-items:center;gap:6px; }.track-recognition-config label span { color:rgba(255,255,255,.52)!important; }
+.track-recognition-config input { min-width:0;height:29px;padding:0 8px;border:1px solid rgba(205,242,181,.16);outline:0;background:rgba(0,0,0,.27);color:#fff;font:6px ui-monospace,monospace; }.track-recognition-config input:focus { border-color:rgba(192,255,116,.48); }
+.track-recognition-config small { grid-column:1/-1;color:rgba(255,255,255,.42)!important;font:6px/1.5 ui-monospace,monospace; }
+@keyframes track-identity-roll { 0%,10% { transform:translateX(0); } 90%,100% { transform:translateX(-42%); } }
+@media (max-width:850px) { .track-data{grid-template-columns:repeat(3,1fr)}.track-data > span:nth-child(3){border-right:0}.track-data > span:nth-child(-n+3){border-bottom:1px solid rgba(206,241,180,.09)}.track-recognition-config{grid-template-columns:1fr}.track-recognition-config label{grid-template-columns:125px 1fr 45px} }
+@media (max-width:620px) { .track-recognition-main{grid-template-columns:1fr 1fr}.track-ticker{grid-column:1/-1}.track-data{grid-template-columns:repeat(2,1fr)}.track-data > span:nth-child(3){border-right:1px solid rgba(206,241,180,.09)}.track-data > span:nth-child(even){border-right:0}.track-data > span:nth-child(-n+4){border-bottom:1px solid rgba(206,241,180,.09)}.track-recognition-config label{grid-template-columns:1fr 45px}.track-recognition-config label span{grid-column:1/-1} }
+@media (prefers-reduced-motion:reduce) { .track-ticker p.rolling { animation:none; } }
+
 /* Step paint gesture and high-contrast matrix typography */
 .sequence-row { position:relative; }
 .sequence-row.painting::after { content:"";position:absolute;z-index:4;left:107px;right:0;top:50%;height:1px;background:linear-gradient(90deg,rgba(190,255,105,.18),#c4ff76,rgba(208,166,232,.55));box-shadow:0 0 6px rgba(190,255,105,.48);pointer-events:none; }

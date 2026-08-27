@@ -14,10 +14,14 @@ class MicTempoMatcher {
   private ownsStream = false
   private source?: MediaStreamAudioSourceNode
   private analyser?: AnalyserNode
-  private waveform = new Float32Array(1024)
+  private waveform = new Float32Array(2048)
+  private frequency = new Float32Array(1024)
+  private previousSpectrum = new Float32Array(128)
   private timer?: number
   private floor = 0.008
   private previousRms = 0
+  private fluxFloor = 0.00008
+  private stableBpm = 0
   private lastOnsetAt = 0
   private intervals: number[] = []
   private listeners = new Set<() => void>()
@@ -38,11 +42,14 @@ class MicTempoMatcher {
       await this.context.resume()
       this.source = this.context.createMediaStreamSource(this.stream)
       this.analyser = this.context.createAnalyser()
-      this.analyser.fftSize = 1024
+      this.analyser.fftSize = 2048
       this.analyser.smoothingTimeConstant = 0
       this.source.connect(this.analyser)
       this.floor = 0.008
       this.previousRms = 0
+      this.previousSpectrum.fill(0)
+      this.fluxFloor = 0.00008
+      this.stableBpm = 0
       this.lastOnsetAt = 0
       this.intervals = []
       this.update({ status: 'listening', bpm: initialBpm, confidence: 0, pulseCount: 0, lastPulseAt: 0, beatPeriodMs: 60000 / initialBpm, message: 'CALIBRATING TEMPO · LIVE ESTIMATE' })
@@ -67,14 +74,25 @@ class MicTempoMatcher {
   private tick = () => {
     if (!this.analyser) return
     this.analyser.getFloatTimeDomainData(this.waveform)
+    this.analyser.getFloatFrequencyData(this.frequency)
     let squared = 0
     for (const sample of this.waveform) squared += sample * sample
     const rms = Math.sqrt(squared / this.waveform.length)
     const rise = rms - this.previousRms
     this.previousRms += (rms - this.previousRms) * 0.42
     this.floor += (rms - this.floor) * (rms < this.floor ? 0.08 : 0.006)
+    let spectralFlux = 0
+    for (let index = 2; index < this.previousSpectrum.length; index += 1) {
+      const magnitude = Number.isFinite(this.frequency[index]) ? Math.pow(10, this.frequency[index] / 20) : 0
+      spectralFlux += Math.max(0, magnitude - this.previousSpectrum[index])
+      this.previousSpectrum[index] = magnitude
+    }
+    spectralFlux /= this.previousSpectrum.length - 2
+    this.fluxFloor += (spectralFlux - this.fluxFloor) * (spectralFlux < this.fluxFloor ? 0.08 : 0.008)
     const now = performance.now()
-    const onset = rms > Math.max(0.012, this.floor * 1.16) && rise > Math.max(0.0012, this.floor * 0.1) && now - this.lastOnsetAt > 250
+    const fluxOnset = spectralFlux > Math.max(0.00008, this.fluxFloor * 2.15)
+    const amplitudeOnset = rise > Math.max(0.0012, this.floor * 0.1)
+    const onset = rms > Math.max(0.01, this.floor * 1.1) && (amplitudeOnset || fluxOnset) && now - this.lastOnsetAt > 250
     if (!onset && this.lastOnsetAt && now - this.lastOnsetAt > 2400 && this.snapshot.status === 'locked') {
       this.lastOnsetAt = 0
       this.intervals = this.intervals.slice(-4)
@@ -84,7 +102,7 @@ class MicTempoMatcher {
       if (this.lastOnsetAt) {
         const interval = now - this.lastOnsetAt
         if (interval >= 250 && interval <= 1500) this.intervals.push(interval)
-        if (this.intervals.length > 14) this.intervals.shift()
+        if (this.intervals.length > 24) this.intervals.shift()
       }
       this.lastOnsetAt = now
       const tempos = this.intervals.map((interval) => {
@@ -93,10 +111,23 @@ class MicTempoMatcher {
         while (bpm > 190) bpm /= 2
         return bpm
       }).sort((a, b) => a - b)
-      const bpm = tempos.length ? Math.round(tempos[Math.floor(tempos.length / 2)]) : 0
-      const deviation = tempos.length && bpm ? tempos.reduce((sum, tempo) => sum + Math.abs(tempo - bpm), 0) / tempos.length : 100
-      const confidence = Math.min(1, tempos.length / 8) * Math.max(0, 1 - deviation / 28)
-      const status = confidence >= 0.38 ? 'locked' as const : 'listening' as const
+      const median = tempos.length ? tempos[Math.floor(tempos.length / 2)] : this.snapshot.bpm
+      const tolerance = Math.max(6, median * 0.09)
+      const filtered = tempos.filter((tempo) => Math.abs(tempo - median) <= tolerance)
+      const robust = filtered.length ? filtered[Math.floor(filtered.length / 2)] : median
+      const deviation = filtered.length ? filtered.reduce((sum, tempo) => sum + Math.abs(tempo - robust), 0) / filtered.length : 100
+      const consistency = tempos.length ? filtered.length / tempos.length : 0
+      const confidence = Math.min(1, tempos.length / 6) * Math.max(0, 1 - deviation / 18) * consistency
+      if (tempos.length) {
+        if (!this.stableBpm) this.stableBpm = robust
+        else {
+          const delta = robust - this.stableBpm
+          const response = tempos.length < 4 ? 0.55 : Math.abs(delta) < 10 ? 0.24 : confidence > 0.62 ? 0.16 : 0.07
+          this.stableBpm += delta * response
+        }
+      }
+      const bpm = Math.round(this.stableBpm || this.snapshot.bpm || robust)
+      const status = confidence >= 0.3 ? 'locked' as const : 'listening' as const
       this.update({ status, bpm, confidence, pulseCount: this.snapshot.pulseCount + 1, lastPulseAt: now, beatPeriodMs: bpm ? 60000 / bpm : 0, message: status === 'locked' ? 'MIC BPM LOCKED' : 'ANALYSING PULSE TRAIN' })
     }
     this.timer = window.setTimeout(this.tick, 1000 / 30)

@@ -26,7 +26,9 @@ Open the local URL, choose **Feed**, and allow a microphone or choose an audio f
 
 ## Current browser boundaries
 
-The web prototype supports microphone/line input selected by the browser and user-selected files. System-wide capture is intentionally not impersonated: the `AudioSource` contract can accept a native desktop implementation later. Audio files are decoded/played by the browser and raw samples are not stored or uploaded.
+The web prototype supports microphone/line input selected by the browser and user-selected files. System-wide capture is intentionally not impersonated: the `AudioSource` contract can accept a native desktop implementation later. Audio files are decoded/played by the browser and raw samples are not stored or uploaded by default.
+
+Live Listening includes a local frame signature, filename identity fallback, aesthetic category and BPM estimate. Confirmed artist/title recognition requires a licensed music catalogue. Set `VITE_TRACK_RECOGNITION_ENDPOINT` to a private HTTPS proxy, or configure it from **Feed → Live Listening → Catalog**. The proxy receives multipart `file` and `signature` fields and may return `{ artist, title, album?, genre?, release_date?, confidence? }` or an AudD-compatible `{ result: ... }` response. Catalogue lookup remains off until the user explicitly enables it; provider credentials belong on the proxy, never in the browser bundle.
 
 ## Commands
 
