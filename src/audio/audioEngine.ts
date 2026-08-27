@@ -14,6 +14,8 @@ export class AudioEngine {
   private analyserMonitored = false
   private timer?: number
   private reactive = { ...dormantReactiveState }
+  private responseGain = 1
+  private analysisSmoothing = 0.62
 
   constructor(private bus: TypedEventBus<AppEvents>) {}
 
@@ -24,7 +26,7 @@ export class AudioEngine {
     await source.start(this.context)
     const analyser = this.context.createAnalyser()
     analyser.fftSize = 2048
-    analyser.smoothingTimeConstant = 0.62
+    analyser.smoothingTimeConstant = this.analysisSmoothing
     source.getAudioNode().connect(analyser)
     this.analyserMonitored = source.type === 'file' || source.type === 'synthplant' || source.type === 'drone' || source.type === 'plant-synth'
     if (this.analyserMonitored) analyser.connect(this.context.destination)
@@ -80,6 +82,15 @@ export class AudioEngine {
   get activeLayers(): AudioSource[] { return [...this.layers.values()] }
   hasLayer(id: string): boolean { return this.layers.has(id) }
 
+  setResponseGain(value: number): void {
+    this.responseGain = Math.max(0.2, Math.min(3, value))
+  }
+
+  setAnalysisSmoothing(value: number): void {
+    this.analysisSmoothing = Math.max(0, Math.min(0.98, value))
+    if (this.analyserNode) this.analyserNode.smoothingTimeConstant = this.analysisSmoothing
+  }
+
   private tick = (): void => {
     if (!this.analyser) return
     const frame = this.analyser.read(performance.now())
@@ -91,16 +102,23 @@ export class AudioEngine {
 
   private toReactive(frame: AudioFrame): ReactiveVisualState {
     const features = frame.semantic
-    const attack = features.transientStrength > this.reactive.pulse ? 0.68 : 0.1
+    const respond = (value: number) => Math.min(1, value * this.responseGain)
+    const transientStrength = respond(features.transientStrength)
+    const overallEnergy = respond(features.overallEnergy)
+    const bassEnergy = respond(features.bassEnergy)
+    const highMidEnergy = respond(features.highMidEnergy)
+    const trebleEnergy = respond(features.trebleEnergy)
+    const spectralFlux = respond(features.spectralFlux)
+    const attack = transientStrength > this.reactive.pulse ? 0.68 : 0.1
     return {
-      pulse: lerp(this.reactive.pulse, features.transientStrength, attack),
-      tension: lerp(this.reactive.tension, Math.min(1, features.highMidEnergy * 0.72 + features.spectralFlux * 0.42), 0.14),
-      displacement: lerp(this.reactive.displacement, Math.min(1, features.overallEnergy * 0.72 + features.bassEnergy * 0.38), 0.18),
-      luminosity: lerp(this.reactive.luminosity, Math.min(1, 0.08 + features.overallEnergy * 0.58 + features.trebleEnergy * 0.45), 0.1),
-      particleExcitation: lerp(this.reactive.particleExcitation, Math.min(1, features.trebleEnergy * 0.68 + features.transientStrength * 0.52), 0.16),
-      turbulence: lerp(this.reactive.turbulence, Math.min(1, frame.flatness * 0.5 + features.spectralFlux * 0.62), 0.07),
-      bloom: lerp(this.reactive.bloom, Math.min(1, features.overallEnergy * 0.62 + frame.tonalConfidence * 0.28), 0.07),
-      movementRate: lerp(this.reactive.movementRate, Math.min(1, 0.04 + features.overallEnergy * 0.62 + features.transientStrength * 0.36), 0.09),
+      pulse: lerp(this.reactive.pulse, transientStrength, attack),
+      tension: lerp(this.reactive.tension, Math.min(1, highMidEnergy * 0.72 + spectralFlux * 0.42), 0.14),
+      displacement: lerp(this.reactive.displacement, Math.min(1, overallEnergy * 0.72 + bassEnergy * 0.38), 0.18),
+      luminosity: lerp(this.reactive.luminosity, Math.min(1, 0.08 + overallEnergy * 0.58 + trebleEnergy * 0.45), 0.1),
+      particleExcitation: lerp(this.reactive.particleExcitation, Math.min(1, trebleEnergy * 0.68 + transientStrength * 0.52), 0.16),
+      turbulence: lerp(this.reactive.turbulence, Math.min(1, frame.flatness * 0.5 + spectralFlux * 0.62), 0.07),
+      bloom: lerp(this.reactive.bloom, Math.min(1, overallEnergy * 0.62 + frame.tonalConfidence * 0.28), 0.07),
+      movementRate: lerp(this.reactive.movementRate, Math.min(1, 0.04 + overallEnergy * 0.62 + transientStrength * 0.36), 0.09),
     }
   }
 }

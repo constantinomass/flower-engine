@@ -14,7 +14,7 @@ import { micTempoMatcher } from '../../audio/tempo/MicTempoMatcher'
 import { plantSynthEngineSource } from '../../audio/sources/PlantSynthEngineSource'
 import { usePlantSynthEngine } from '../../audio/sources/usePlantSynthEngine'
 import { RadarTempoMonitor } from './RadarTempoMonitor'
-import { LiveListeningRadar } from './LiveListeningRadar'
+import { LiveAudioWorkbench } from './LiveAudioWorkbench'
 import { AUDIO_FILE_ACCEPT, isSupportedAudioFile } from '../../audio/decoding/AudioFileDecoder'
 
 const VOICE_COUNT = 6
@@ -88,8 +88,14 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
     if (synthPlantSource.getSnapshot().clockSource === 'ableton-midi' && !abletonMidiLink.getSnapshot().running) abletonSyncRouter.setSynthplantClock(false)
   }
   const chooseFile = () => input.current?.click()
-  const onFile = (file?: File) => { if (file) void controller.start(new FileSource(file)); onClose() }
+  const onFile = async (file?: File) => {
+    if (!file) return
+    await micTempoMatcher.stop()
+    await controller.start(new FileSource(file))
+    setView('live')
+  }
   const liveFeeding = active && controller.audio.activeSource?.type === 'microphone'
+  const liveAudioActive = active && (controller.audio.activeSource?.type === 'microphone' || controller.audio.activeSource?.type === 'file')
   const startLiveRadar = async () => {
     const source = controller.audio.activeSource
     const stream = source instanceof MicrophoneSource ? source.getMediaStream() : undefined
@@ -104,7 +110,7 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
   }
   const stopLiveListening = async () => {
     await micTempoMatcher.stop()
-    if (controller.audio.activeSource?.type === 'microphone') await controller.stop()
+    if (controller.audio.activeSource?.type === 'microphone' || controller.audio.activeSource?.type === 'file') await controller.stop()
   }
   const onSynthFiles = async (files: FileList | File[] | null) => {
     const selected = Array.from(files ?? [])
@@ -215,9 +221,8 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
       {showLive ? (
         <div className="live-listening-console">
           <nav className="feed-subnav"><button onClick={() => setView('menu')}>← BACK TO FEED</button><button onClick={onClose}>EXIT ×</button></nav>
-          <div className="live-listening-head"><span><i className={liveFeeding ? 'live' : ''} />MICROPHONE · LIVE LISTENING</span><b>{liveFeeding ? 'ABSORBING' : 'DORMANT'}</b></div>
-          <LiveListeningRadar feeding={liveFeeding} onStart={startLiveListening} onStop={stopLiveListening} onStartRadar={startLiveRadar} />
-          <p className="live-listening-note">Microphone audio is analysed locally for energy, spectrum, transients and tempo. Monitoring is disabled to prevent acoustic feedback while the organism listens.</p>
+          <LiveAudioWorkbench active={liveAudioActive} microphoneActive={liveFeeding} onStart={startLiveListening} onStop={stopLiveListening} onStartRadar={startLiveRadar} onChooseFile={chooseFile} />
+          <p className="live-listening-note">Incoming audio is analysed locally for energy, spectrum and transients. MIC RADAR adds tempo detection without a second capture; microphone monitoring remains disabled to prevent feedback.</p>
         </div>
       ) : showSynth ? (
         <div className={`synthplant-console media-drop-target${mediaDrag === 'synth' ? ' dragging' : ''}`} onDragEnter={(event) => dragMedia('synth', event)} onDragOver={(event) => dragMedia('synth', event)} onDragLeave={leaveMedia} onDrop={(event) => dropMedia('synth', event)}>
@@ -317,10 +322,10 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
           <button disabled>
             <span className="source-glyph">✣</span><strong>Audio Seed</strong><small>Arriving in the Seed phase</small>
           </button>
-          <input ref={input} hidden type="file" accept={AUDIO_FILE_ACCEPT} onChange={(event) => onFile(event.target.files?.[0])} />
         </div>
         </>
       )}
+      <input ref={input} hidden type="file" accept={AUDIO_FILE_ACCEPT} onChange={(event) => { void onFile(event.target.files?.[0]); event.currentTarget.value = '' }} />
       <input ref={synthInput} hidden multiple type="file" accept={AUDIO_FILE_ACCEPT} onChange={(event) => { if (event.target.files) void handleAudioFiles('synth', event.target.files); event.currentTarget.value = '' }} />
       <input ref={trackInput} hidden type="file" accept={AUDIO_FILE_ACCEPT} onChange={(event) => { void onTrackFile(event.target.files?.[0]); event.currentTarget.value = '' }} />
       <input ref={folderInput} hidden multiple {...{ webkitdirectory: '' }} type="file" accept={AUDIO_FILE_ACCEPT} onChange={(event) => { if (event.target.files) void handleAudioFiles('synth', event.target.files); event.currentTarget.value = '' }} />
