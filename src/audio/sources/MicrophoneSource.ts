@@ -30,4 +30,8 @@ export class MicrophoneSource implements AudioSource {
     if (!this.node) throw new Error('Microphone is not active')
     return this.node
   }
+
+  getMediaStream(): MediaStream | undefined {
+    return this.stream
+  }
 }

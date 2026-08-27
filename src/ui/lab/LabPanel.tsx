@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { defaultEnvironmentSettings, lightingPresets, type EnvironmentSettings, type LightingPreset } from '../../types/environment'
 import { defaultLabAppearance, type LabAppearanceSettings, type LabConfiguration } from '../../types/lab'
-import { defaultVisualSettings, type VisualSettings } from '../../types/visual'
+import { defaultVisualSettings, lineMovementFromControl, lineMovementToControl, type VisualSettings } from '../../types/visual'
 
 const phenotypePresets: Record<string, Partial<LabAppearanceSettings>> = {
   tendril: { wingCount: 0.72, tierDensity: 1.35, branchSpread: 1.42, lengthVariance: 0.88, curvature: 1.75, asymmetry: 0.42, wingWidth: 0.62, rootSpread: 1.4, budElongation: 1.55 },
@@ -57,7 +57,7 @@ export function LabPanel({ appearance, visual, environment, onAppearance, onVisu
     ['lightResponse', 'Light response', 0, 3, 0.02],
   ]
   const visualControls: Array<[keyof VisualSettings, string, number, number]> = [
-    ['motion', 'Line speed', 0, 4], ['reactivity', 'Audio deformation', 0, 4], ['glow', 'Internal glow', 0, 3],
+    ['lineDistortion', 'Line distortion', 0, 3], ['reactivity', 'Audio deformation', 0, 4], ['glow', 'Internal glow', 0, 3],
     ['flowerParticles', 'Particle flowers', 0, 3], ['particleSize', 'Particle size', 0.1, 3],
     ['spectrumSpread', 'Spectrum radius', 0, 4], ['wind', 'Wind', 0, 4], ['electricShock', 'Shock', 0, 4],
   ]
@@ -111,7 +111,7 @@ export function LabPanel({ appearance, visual, environment, onAppearance, onVisu
     <section className="lab-section"><p className="eyebrow">COLOUR · STRUCTURE</p>{appearanceControls.map(([key, label, min, max, step]) => <label key={key}><span>{label}</span><input type="range" min={min} max={max} step={step} value={appearance[key]} onChange={(event) => onAppearance({ ...appearance, [key]: Number(event.target.value) })} /><em>{key === 'lineDensity' ? appearance[key] : appearance[key].toFixed(2)}</em></label>)}</section>
     <section className="lab-section"><p className="eyebrow">MATERIAL · AURA</p>{materialControls.map(([key, label, min, max, step]) => <label key={key}><span>{label}</span><input type="range" min={min} max={max} step={step} value={appearance[key]} onChange={(event) => onAppearance({ ...appearance, [key]: Number(event.target.value) })} /><em>{appearance[key].toFixed(2)}</em></label>)}</section>
     <section className="lab-section"><p className="eyebrow">RARE-ELEMENT FOUNDATION</p>{rootControls.map(([key, label, min, max, step]) => <label key={key}><span>{label}</span><input type="range" min={min} max={max} step={step} value={appearance[key]} onChange={(event) => onAppearance({ ...appearance, [key]: Number(event.target.value) })} /><em>{key === 'rootCount' ? Math.round(appearance[key]) : appearance[key].toFixed(2)}</em></label>)}</section>
-    <section className="lab-section"><p className="eyebrow">AUDIO · MOTION</p>{visualControls.map(([key, label, min, max]) => <label key={key}><span>{label}</span><input type="range" min={min} max={max} step="0.05" value={visual[key]} onChange={(event) => onVisual({ ...visual, [key]: Number(event.target.value) })} /><em>{visual[key].toFixed(2)}</em></label>)}</section>
+    <section className="lab-section"><p className="eyebrow">AUDIO · MOTION</p><label><span>Line movement</span><input aria-label="Line movement" type="range" min="0" max="100" step="0.25" value={lineMovementToControl(visual.motion)} onChange={(event) => onVisual({ ...visual, motion: lineMovementFromControl(Number(event.target.value)) })} /><em>{visual.motion.toFixed(2)}</em></label>{visualControls.map(([key, label, min, max]) => <label key={key}><span>{label}</span><input type="range" min={min} max={max} step="0.05" value={visual[key]} onChange={(event) => onVisual({ ...visual, [key]: Number(event.target.value) })} /><em>{visual[key].toFixed(2)}</em></label>)}</section>
     <section className="lab-section"><p className="eyebrow">LAB LIGHTING</p><div className="lighting-presets">{(['balanced', 'dramatic', 'nocturne'] as const).map((preset) => <button key={preset} className={environment.lighting.preset === preset ? 'active' : ''} onClick={() => setLightingPreset(preset)}>{preset.toUpperCase()}</button>)}</div>{(['key', 'fill', 'rim'] as const).map((light) => <label key={light}><span>{light.toUpperCase()}</span><input type="range" min="0" max="7" step="0.05" value={environment.lighting[light]} onChange={(event) => setLight(light, Number(event.target.value))} /><em>{environment.lighting[light].toFixed(2)}</em></label>)}</section>
     <button className="lab-reset" onClick={() => onConfiguration({ appearance: defaultLabAppearance, visual: defaultVisualSettings, environment: defaultEnvironmentSettings })}>RESET LAB EXPERIMENT</button>
   </aside>

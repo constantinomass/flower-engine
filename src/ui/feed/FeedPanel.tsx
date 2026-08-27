@@ -14,6 +14,7 @@ import { micTempoMatcher } from '../../audio/tempo/MicTempoMatcher'
 import { plantSynthEngineSource } from '../../audio/sources/PlantSynthEngineSource'
 import { usePlantSynthEngine } from '../../audio/sources/usePlantSynthEngine'
 import { RadarTempoMonitor } from './RadarTempoMonitor'
+import { LiveListeningRadar } from './LiveListeningRadar'
 import { AUDIO_FILE_ACCEPT, isSupportedAudioFile } from '../../audio/decoding/AudioFileDecoder'
 
 const VOICE_COUNT = 6
@@ -79,7 +80,7 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
   const synth = useSynthPlant()
   const drone = useDroneSource()
   const [mediaDrag, setMediaDrag] = useState<'synth' | 'drone'>()
-  const [view, setView] = useState<'menu' | 'synth' | 'drone'>(() => sourceLabel?.includes('Step sampler') || sourceLabel?.startsWith('Plant Synth Engine') ? 'synth' : sourceLabel?.includes('Drone bank') ? 'drone' : 'menu')
+  const [view, setView] = useState<'menu' | 'live' | 'synth' | 'drone'>(() => sourceLabel?.includes('Live listening') || sourceLabel === 'Microphone' ? 'live' : sourceLabel?.includes('Step sampler') || sourceLabel?.startsWith('Plant Synth Engine') ? 'synth' : sourceLabel?.includes('Drone bank') ? 'drone' : 'menu')
   useEffect(() => () => { void micTempoMatcher.stop() }, [])
   const ensureAudibleSynthClock = () => {
     // Loading and local PLAY must remain audible when a previously armed Live
@@ -88,6 +89,23 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
   }
   const chooseFile = () => input.current?.click()
   const onFile = (file?: File) => { if (file) void controller.start(new FileSource(file)); onClose() }
+  const liveFeeding = active && controller.audio.activeSource?.type === 'microphone'
+  const startLiveRadar = async () => {
+    const source = controller.audio.activeSource
+    const stream = source instanceof MicrophoneSource ? source.getMediaStream() : undefined
+    await micTempoMatcher.start(stream)
+  }
+  const startLiveListening = async () => {
+    await micTempoMatcher.stop()
+    if (controller.getSnapshot().feeding) await controller.stop()
+    const source = new MicrophoneSource(undefined, 'Live listening · RADAR MIC')
+    await controller.start(source)
+    if (controller.audio.activeSource === source) await micTempoMatcher.start(source.getMediaStream())
+  }
+  const stopLiveListening = async () => {
+    await micTempoMatcher.stop()
+    if (controller.audio.activeSource?.type === 'microphone') await controller.stop()
+  }
   const onSynthFiles = async (files: FileList | File[] | null) => {
     const selected = Array.from(files ?? [])
     if (!selected.length) return
@@ -186,14 +204,22 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
   const leaveMedia = (event: DragEvent<HTMLElement>) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setMediaDrag(undefined) }
   const showSynth = view === 'synth'
   const showDrone = view === 'drone'
+  const showLive = view === 'live'
   const slots = Array.from({ length: VOICE_COUNT }, (_, index) => synth.tracks.find((track) => track.slot === index))
   return (
-    <aside className={`panel feed-panel${showSynth ? ' synthplant-panel' : ''}${showDrone ? ' drone-panel' : ''}`}>
+    <aside className={`panel feed-panel${showLive ? ' live-listening-panel' : ''}${showSynth ? ' synthplant-panel' : ''}${showDrone ? ' drone-panel' : ''}`}>
       <button className="panel-close" onClick={onClose} aria-label="Close">×</button>
       <button className="panel-minimize" onClick={onMinimize} aria-label="Minimize">—</button>
       <p className="eyebrow">NUTRITION SOURCE</p>
-      <h2>{showSynth || showDrone ? 'Plant Synth Engine' : 'Feed the organism'}</h2>
-      {showSynth ? (
+      <h2>{showLive ? 'Live listening' : showSynth || showDrone ? 'Plant Synth Engine' : 'Feed the organism'}</h2>
+      {showLive ? (
+        <div className="live-listening-console">
+          <nav className="feed-subnav"><button onClick={() => setView('menu')}>← BACK TO FEED</button><button onClick={onClose}>EXIT ×</button></nav>
+          <div className="live-listening-head"><span><i className={liveFeeding ? 'live' : ''} />MICROPHONE · LIVE LISTENING</span><b>{liveFeeding ? 'ABSORBING' : 'DORMANT'}</b></div>
+          <LiveListeningRadar feeding={liveFeeding} onStart={startLiveListening} onStop={stopLiveListening} onStartRadar={startLiveRadar} />
+          <p className="live-listening-note">Microphone audio is analysed locally for energy, spectrum, transients and tempo. Monitoring is disabled to prevent acoustic feedback while the organism listens.</p>
+        </div>
+      ) : showSynth ? (
         <div className={`synthplant-console media-drop-target${mediaDrag === 'synth' ? ' dragging' : ''}`} onDragEnter={(event) => dragMedia('synth', event)} onDragOver={(event) => dragMedia('synth', event)} onDragLeave={leaveMedia} onDrop={(event) => dropMedia('synth', event)}>
           {mediaDrag === 'synth' && <div className="media-drop-overlay"><strong>DROP INTO STEP SAMPLER</strong><span>AUDIO FILES → SIX SAMPLE VOICES</span></div>}
           <nav className="feed-subnav"><button onClick={() => setView('menu')}>← BACK TO FEED</button><button onClick={onClose}>EXIT ×</button></nav>
@@ -277,9 +303,9 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
         </div>
       ) : (
         <>
-        {active && <div className="active-feed-strip"><span><i />CURRENTLY ABSORBING</span><b>{sourceLabel}</b><button onClick={() => void controller.stop()}>END SESSION</button></div>}
+        {active && <div className="active-feed-strip"><span><i />CURRENTLY ABSORBING</span><b>{sourceLabel}</b><button onClick={() => void (controller.audio.activeSource?.type === 'microphone' ? stopLiveListening() : controller.stop())}>END SESSION</button></div>}
         <div className="source-grid">
-          <button onClick={() => { void controller.start(new MicrophoneSource()); onClose() }}>
+          <button onClick={() => setView('live')}>
             <span className="source-glyph">◌</span><strong>Live listening</strong><small>Microphone or line input</small>
           </button>
           <button onClick={chooseFile}>

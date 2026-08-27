@@ -1,5 +1,5 @@
 import type { PlantMind } from '../../types/plant'
-import { defaultVisualSettings, type VisualSettings } from '../../types/visual'
+import { defaultVisualSettings, lineMovementFromControl, lineMovementToControl, type VisualSettings } from '../../types/visual'
 import { touchDesignerLink } from '../../integrations/touchdesigner/TouchDesignerLink'
 import { useTouchDesigner } from '../../integrations/touchdesigner/useTouchDesigner'
 
@@ -20,7 +20,7 @@ export function BiologyPanel({ plant, visualSettings, plantScale, onVisualSettin
 }) {
   const touchDesigner = useTouchDesigner()
   const visualControls: Array<[keyof VisualSettings, string, number, number]> = [
-    ['motion', 'Line movement', 0, 4], ['reactivity', 'Audio reaction', 0.4, 3],
+    ['lineDistortion', 'Line distortion', 0, 3], ['reactivity', 'Audio reaction', 0.4, 3],
     ['glow', 'Internal light', 0.2, 2.5], ['particles', 'Ambient spores', 0, 2.5],
     ['wind', 'Wind force', 0, 3], ['flowerParticles', 'Flower amount', 0, 3],
     ['particleSize', 'Flower size', 0.2, 3], ['spectrumSpread', 'Spectrum spread', 0, 3],
@@ -40,6 +40,9 @@ export function BiologyPanel({ plant, visualSettings, plantScale, onVisualSettin
       </div>
       <div className="visual-config">
         <p className="eyebrow">VISUAL PHENOTYPE</p>
+        <label>
+          <span>Line movement</span><input aria-label="Line movement" type="range" min="0" max="100" step="0.25" value={lineMovementToControl(visualSettings.motion)} onChange={(event) => onVisualSettings({ ...visualSettings, motion: lineMovementFromControl(Number(event.target.value)) })} /><em>{visualSettings.motion.toFixed(2)}</em>
+        </label>
         {visualControls.map(([key, label, min, max]) => <label key={key}>
           <span>{label}</span><input type="range" min={min} max={max} step="0.05" value={visualSettings[key]} onChange={(event) => onVisualSettings({ ...visualSettings, [key]: Number(event.target.value) })} /><em>{visualSettings[key].toFixed(2)}</em>
         </label>)}

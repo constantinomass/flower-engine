@@ -11,6 +11,7 @@ export interface MicTempoSnapshot {
 class MicTempoMatcher {
   private context?: AudioContext
   private stream?: MediaStream
+  private ownsStream = false
   private source?: MediaStreamAudioSourceNode
   private analyser?: AnalyserNode
   private waveform = new Float32Array(1024)
@@ -24,12 +25,13 @@ class MicTempoMatcher {
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener) }
   getSnapshot = () => this.snapshot
 
-  async start() {
-    if (!navigator.mediaDevices?.getUserMedia) { this.update({ ...this.snapshot, status: 'unsupported', message: 'MICROPHONE UNAVAILABLE' }); return }
+  async start(sharedStream?: MediaStream) {
+    if (!sharedStream && !navigator.mediaDevices?.getUserMedia) { this.update({ ...this.snapshot, status: 'unsupported', message: 'MICROPHONE UNAVAILABLE' }); return }
     await this.stop()
     this.update({ ...this.snapshot, status: 'requesting', bpm: 0, confidence: 0, pulseCount: 0, lastPulseAt: 0, beatPeriodMs: 0, message: 'REQUESTING BUILT-IN MIC' })
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
+      this.stream = sharedStream ?? await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
+      this.ownsStream = !sharedStream
       this.context = new AudioContext({ latencyHint: 'interactive' })
       await this.context.resume()
       this.source = this.context.createMediaStreamSource(this.stream)
@@ -49,10 +51,11 @@ class MicTempoMatcher {
     if (this.timer) window.clearTimeout(this.timer)
     this.timer = undefined
     this.source?.disconnect()
-    this.stream?.getTracks().forEach((track) => track.stop())
+    if (this.ownsStream) this.stream?.getTracks().forEach((track) => track.stop())
     await this.context?.close()
     this.context = undefined
     this.stream = undefined
+    this.ownsStream = false
     this.source = undefined
     this.analyser = undefined
     if (this.snapshot.status !== 'idle') this.update({ ...this.snapshot, status: 'idle', message: this.snapshot.bpm ? `LAST MATCH ${this.snapshot.bpm} BPM` : 'MIC TEMPO IDLE' })
