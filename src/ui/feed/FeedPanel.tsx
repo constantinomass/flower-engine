@@ -11,7 +11,7 @@ import { abletonSyncRouter } from '../../integrations/ableton/AbletonSyncRouter'
 import { PlantSynthOutputVisualizer } from './PlantSynthOutputVisualizer'
 import { DroneChannelRack } from './DroneChannelRack'
 import { micTempoMatcher } from '../../audio/tempo/MicTempoMatcher'
-import { plantSynthEngineSource } from '../../audio/sources/PlantSynthEngineSource'
+import { plantSynthEngineSource, type PlantSynthModule } from '../../audio/sources/PlantSynthEngineSource'
 import { usePlantSynthEngine } from '../../audio/sources/usePlantSynthEngine'
 import { RadarTempoMonitor } from './RadarTempoMonitor'
 import { LiveAudioWorkbench } from './LiveAudioWorkbench'
@@ -23,8 +23,8 @@ const VOICE_COUNT = 6
 const BANK_SIZE = 16
 const isAudioMedia = isSupportedAudioFile
 
-function VoiceSlider({ label, value, min = 0, max = 1, onChange }: { label: string; value: number; min?: number; max?: number; onChange: (value: number) => void }) {
-  return <label><span>{label}</span><input aria-label={label} type="range" min={min} max={max} step="0.01" value={value} onChange={(event) => onChange(Number(event.target.value))} /><em>{value.toFixed(2)}</em></label>
+function VoiceSlider({ label, value, min = 0, max = 1, displayValue, onChange }: { label: string; value: number; min?: number; max?: number; displayValue?: string; onChange: (value: number) => void }) {
+  return <label><span>{label}</span><input aria-label={label} type="range" min={min} max={max} step="0.01" value={value} onChange={(event) => onChange(Number(event.target.value))} /><em>{displayValue ?? value.toFixed(2)}</em></label>
 }
 
 function SampleUnit({ track, index, onLoad, onPlay, onStop, onPrevious, onNext, previewing, librarySize }: { track?: SynthPlantTrack; index: number; onLoad: () => void; onPlay: () => void; onStop: () => void; onPrevious: () => void; onNext: () => void; previewing: boolean; librarySize: number }) {
@@ -43,7 +43,7 @@ function SampleUnit({ track, index, onLoad, onPlay, onStop, onPrevious, onNext, 
       <VoiceSlider label="PAN" value={track.pan} min={-1} onChange={(pan) => update({ pan })} />
       <VoiceSlider label="DELAY" value={track.delay} onChange={(delay) => update({ delay })} />
       <VoiceSlider label="REVERB" value={track.reverb} onChange={(reverb) => update({ reverb })} />
-      <VoiceSlider label="GRAIN" value={track.grain} onChange={(grain) => update({ grain })} />
+      <VoiceSlider label="LENGTH" value={track.length} min={0.02} displayValue={track.duration ? `${(track.duration * track.length / track.rate).toFixed(2)}s` : `${Math.round(track.length * 100)}%`} onChange={(length) => update({ length })} />
     </div>
   </article>
 }
@@ -52,20 +52,64 @@ function PlantSynthTabs({ mode, onChange }: { mode: 'synth' | 'drone'; onChange:
   return <div className="plant-synth-tabs"><button className={mode === 'synth' ? 'active' : ''} onClick={() => onChange('synth')}>STEP SAMPLER</button><button className={mode === 'drone' ? 'active' : ''} onClick={() => onChange('drone')}>DRONE BANK · 10 CH</button></div>
 }
 
-function PlantSynthMasterTransport({ activeSource }: { activeSource?: string }) {
+async function playPlantSynthModule(module: PlantSynthModule) {
+  const engine = plantSynthEngineSource.getSnapshot()
+  if (controller.audio.activeSource?.id === plantSynthEngineSource.id && engine.running) {
+    await plantSynthEngineSource.playModule(module)
+    return
+  }
+  if (controller.getSnapshot().feeding) await controller.stop()
+  plantSynthEngineSource.requestModule(module)
+  await controller.start(plantSynthEngineSource)
+}
+
+async function stopPlantSynthModule(module: PlantSynthModule) {
+  if (controller.audio.activeSource?.id !== plantSynthEngineSource.id) {
+    if (controller.audio.activeSource?.id === (module === 'sampler' ? synthPlantSource.id : droneSource.id)) await controller.stop()
+    return
+  }
+  await plantSynthEngineSource.stopModule(module)
+  const engine = plantSynthEngineSource.getSnapshot()
+  if (!engine.activeSampler && !engine.activeDrones) await controller.stop()
+}
+
+function PlantSynthMasterTransport({ mode }: { mode: PlantSynthModule }) {
   const engine = usePlantSynthEngine()
-  const start = async () => {
-    if (controller.getSnapshot().feeding) await controller.stop()
-    await controller.start(plantSynthEngineSource)
-  }
-  const stop = async () => {
-    if (activeSource?.startsWith('Plant Synth Engine')) await controller.stop()
-    else await plantSynthEngineSource.stop()
-  }
+  const synth = useSynthPlant()
+  const drone = useDroneSource()
+  const samplerMeter = useRef<HTMLDivElement>(null)
+  const droneMeter = useRef<HTMLDivElement>(null)
+  const masterMeter = useRef<HTMLDivElement>(null)
+  const reduction = useRef<HTMLElement>(null)
+  const active = mode === 'sampler' ? engine.activeSampler : engine.activeDrones
+  const available = mode === 'sampler' ? synth.tracks.length > 0 : drone.channels.length > 0
+
+  useEffect(() => {
+    let frame = 0
+    const draw = () => {
+      const meters = plantSynthEngineSource.getMeters()
+      const apply = (element: HTMLDivElement | null, level: number, clipped: boolean) => {
+        element?.style.setProperty('--meter', String(Math.min(1, level)))
+        element?.classList.toggle('clipped', clipped)
+      }
+      apply(samplerMeter.current, meters.sampler, meters.samplerClip)
+      apply(droneMeter.current, meters.drone, meters.droneClip)
+      apply(masterMeter.current, meters.master, meters.masterClip)
+      if (reduction.current) reduction.current.textContent = meters.limiterReduction > 0.1 ? `−${meters.limiterReduction.toFixed(1)} dB` : 'SAFE'
+      if (engine.running) frame = requestAnimationFrame(draw)
+    }
+    draw()
+    return () => cancelAnimationFrame(frame)
+  }, [engine.running])
+
   return <section className="plant-synth-master">
-    <div><span><i className={engine.running ? 'live' : ''} />MASTER MIX</span><b>{engine.activeSampler ? 'STEP' : '—'} + {engine.activeDrones ? 'DRONES' : '—'}</b><small>{engine.lastEvent}</small></div>
-    <button className={engine.running ? 'active' : ''} onClick={() => void start()}>▶ PLAY BOTH</button>
-    <button disabled={!engine.running} onClick={() => void stop()}>■ STOP BOTH</button>
+    <div className="plant-synth-status"><span><i className={engine.running ? 'live' : ''} />MASTER MIX</span><b>{engine.activeSampler ? 'STEP' : '—'} + {engine.activeDrones ? 'DRONES' : '—'}</b><small>{engine.lastEvent}</small></div>
+    <div className="module-transport"><b>{mode === 'sampler' ? 'STEP SAMPLER' : 'DRONE BANK'}</b><button className={active ? 'active' : ''} disabled={!available || active} onClick={() => void playPlantSynthModule(mode)}>▶ PLAY MODULE</button><button disabled={!active} onClick={() => void stopPlantSynthModule(mode)}>■ STOP MODULE</button></div>
+    <div className="plant-mini-mixer" aria-label="Step sampler and drone bank mixer">
+      <label><span>STEP</span><div ref={samplerMeter} className="mixer-meter"><i /><b>CLIP</b></div><input aria-label="Step sampler level" type="range" min="0" max="1.25" step="0.01" value={engine.samplerLevel} onChange={(event) => plantSynthEngineSource.setChannelLevel('sampler', Number(event.target.value))} /><em>{engine.samplerLevel.toFixed(2)}</em></label>
+      <label><span>DRONE</span><div ref={droneMeter} className="mixer-meter"><i /><b>CLIP</b></div><input aria-label="Drone bank level" type="range" min="0" max="1.25" step="0.01" value={engine.droneLevel} onChange={(event) => plantSynthEngineSource.setChannelLevel('drone', Number(event.target.value))} /><em>{engine.droneLevel.toFixed(2)}</em></label>
+      <div className="mixer-master"><span>MASTER</span><div ref={masterMeter} className="mixer-meter"><i /><b>CLIP</b></div><strong>LIMITER</strong><em ref={reduction}>SAFE</em></div>
+    </div>
     <label><input type="checkbox" checked={engine.synchronized} onChange={(event) => plantSynthEngineSource.setSynchronized(event.target.checked)} /><i /><span><strong>{engine.synchronized ? 'SYNCHRONIZED' : 'FREE RUNNING'}</strong><small>{engine.synchronized ? 'shared phase start' : 'independent start times'}</small></span></label>
   </section>
 }
@@ -138,10 +182,11 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
   const onSynthFiles = async (files: FileList | File[] | null) => {
     const selected = Array.from(files ?? [])
     if (!selected.length) return
-    if (controller.getSnapshot().feeding) await controller.stop()
+    if (plantSynthEngineSource.getSnapshot().activeSampler) await plantSynthEngineSource.stopModule('sampler')
+    else if (controller.audio.activeSource?.id === synthPlantSource.id) await controller.stop()
     synthPlantSource.load(selected)
     ensureAudibleSynthClock()
-    await controller.start(synthPlantSource)
+    await playPlantSynthModule('sampler')
     if (synthInput.current) synthInput.current.value = ''
   }
   const startSynth = async () => {
@@ -150,8 +195,7 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
     if (synth.running && synth.paused) return synthPlantSource.resumeTransport()
     if (synth.running) return
     ensureAudibleSynthClock()
-    if (controller.getSnapshot().feeding) await controller.stop()
-    await controller.start(synthPlantSource)
+    await playPlantSynthModule('sampler')
   }
   const chooseTrackFile = (slot: number) => {
     pendingSlot.current = slot
@@ -159,38 +203,36 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
   }
   const onTrackFile = async (file?: File) => {
     if (!file) return
-    if (controller.getSnapshot().feeding) await controller.stop()
-    if (synthPlantSource.loadSlot(file, pendingSlot.current)) { ensureAudibleSynthClock(); await controller.start(synthPlantSource) }
+    if (plantSynthEngineSource.getSnapshot().activeSampler) await plantSynthEngineSource.stopModule('sampler')
+    else if (controller.audio.activeSource?.id === synthPlantSource.id) await controller.stop()
+    if (synthPlantSource.loadSlot(file, pendingSlot.current)) { ensureAudibleSynthClock(); await playPlantSynthModule('sampler') }
     if (trackInput.current) trackInput.current.value = ''
   }
   const cycleTrack = async (slot: number, direction: -1 | 1) => {
-    const restart = synthPlantSource.getSnapshot().running
-    if (restart) await controller.stop()
-    if (synthPlantSource.cycleSlot(slot, direction) && restart) { ensureAudibleSynthClock(); await controller.start(synthPlantSource) }
+    const restart = plantSynthEngineSource.getSnapshot().activeSampler || synthPlantSource.getSnapshot().running
+    if (plantSynthEngineSource.getSnapshot().activeSampler) await plantSynthEngineSource.stopModule('sampler')
+    else if (synthPlantSource.getSnapshot().running) await controller.stop()
+    if (synthPlantSource.cycleSlot(slot, direction) && restart) { ensureAudibleSynthClock(); await playPlantSynthModule('sampler') }
   }
   const generateAndPlay = async () => {
     if (!synth.tracks.length) return synthInput.current?.click()
-    if (controller.getSnapshot().feeding) await controller.stop()
     synthPlantSource.generateIndividualSettings()
     ensureAudibleSynthClock()
-    await controller.start(synthPlantSource)
+    if (!plantSynthEngineSource.getSnapshot().activeSampler) await playPlantSynthModule('sampler')
   }
   const stopDroneAudio = async () => {
-    if (controller.hasAudioLayer(droneSource.id)) await controller.stopAudioLayer(droneSource.id)
+    if (plantSynthEngineSource.getSnapshot().activeDrones) await stopPlantSynthModule('drone')
+    else if (controller.hasAudioLayer(droneSource.id)) await controller.stopAudioLayer(droneSource.id)
     else if (controller.audio.activeSource?.id === droneSource.id) await controller.stop()
     else await droneSource.stop()
   }
   const playDroneLayer = async () => {
-    if (controller.audio.activeSource?.id === droneSource.id) {
-      droneSource.getSnapshot().channels.filter((channel) => channel.enabled).forEach((channel) => droneSource.playChannel(channel.id))
-      return
-    }
-    await controller.addAudioLayer(droneSource)
+    await playPlantSynthModule('drone')
   }
   const onDroneFiles = async (files: FileList | File[] | null) => {
     const selected = Array.from(files ?? [])
     if (!selected.length) return
-    if (droneSource.getSnapshot().running || controller.hasAudioLayer(droneSource.id) || controller.audio.activeSource?.id === droneSource.id) await stopDroneAudio()
+    if (droneSource.getSnapshot().running || controller.hasAudioLayer(droneSource.id) || controller.audio.activeSource?.id === droneSource.id || plantSynthEngineSource.getSnapshot().activeDrones) await stopDroneAudio()
     if (!droneSource.load(selected)) return
     await droneSource.prepare()
     setView('drone')
@@ -202,7 +244,7 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
   const chooseDroneSlot = (slot: number) => { pendingDroneSlot.current = slot; droneSlotInput.current?.click() }
   const onDroneSlotFile = async (file?: File) => {
     if (!file) return
-    const restartDrone = droneSource.getSnapshot().running || controller.hasAudioLayer(droneSource.id) || controller.audio.activeSource?.id === droneSource.id
+    const restartDrone = droneSource.getSnapshot().running || controller.hasAudioLayer(droneSource.id) || controller.audio.activeSource?.id === droneSource.id || plantSynthEngineSource.getSnapshot().activeDrones
     if (restartDrone) await stopDroneAudio()
     if (droneSource.loadSlot(file, pendingDroneSlot.current)) {
       await droneSource.prepare()
@@ -278,13 +320,13 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
           {mediaDrag === 'synth' && <div className="media-drop-overlay"><strong>DROP INTO STEP SAMPLER</strong><span>AUDIO FILES → SIX SAMPLE VOICES</span></div>}
           <nav className="feed-subnav"><button onClick={() => setView('menu')}>← BACK TO FEED</button><button onClick={onClose}>EXIT ×</button></nav>
           <PlantSynthTabs mode="synth" onChange={setView} />
-          <PlantSynthMasterTransport activeSource={sourceLabel} />
+          <PlantSynthMasterTransport mode="sampler" />
           <RadarTempoMonitor />
           <div className="synthplant-head"><span><i className={synth.running && !synth.paused ? 'live' : ''} />SIX-VOICE STEP SAMPLER</span><b>{synth.tracks.length}/6 SAMPLES</b></div>
           <div className="synthplant-transport">
             <button className={synth.running && !synth.paused ? 'active' : ''} onClick={() => void startSynth()}>▶ START</button>
             <button className={synth.paused ? 'active' : ''} disabled={!synth.running} onClick={() => synthPlantSource.pauseTransport()}>Ⅱ PAUSE</button>
-            <button disabled={!synth.running} onClick={() => void controller.stop()}>■ STOP</button>
+            <button disabled={!synth.running} onClick={() => void stopPlantSynthModule('sampler')}>■ STOP</button>
             <button className="synth-generate" onClick={() => void generateAndPlay()}>✦ SYNTH GENERATE + PLAY</button>
             <div className={`transport-clock${synth.running && !synth.paused ? ' live' : ''}`} title={synth.clockSource === 'ableton-midi' ? 'Sixteenth notes follow incoming Ableton MIDI Clock' : 'Sample onsets are scheduled against AudioContext.currentTime'}><i /><span>{synth.clockSource === 'ableton-midi' ? 'ABLETON CLOCK' : 'AUDIO CLOCK'}</span><b>{Math.round(synth.bpm * (synth.clockSource === 'internal' ? synth.speed : 1))} BPM</b></div>
             <div className="transport-position"><span>STEP</span><b>{synth.currentStep < 0 ? '--' : String(synth.currentStep + 1).padStart(2, '0')}</b></div>
@@ -336,7 +378,7 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
           {mediaDrag === 'drone' && <div className="media-drop-overlay"><strong>DROP INTO DRONE BANK</strong><span>AUDIO FILES → TEN DRONE CHANNELS</span></div>}
           <nav className="feed-subnav"><button onClick={() => setView('menu')}>← BACK TO FEED</button><button onClick={onClose}>EXIT ×</button></nav>
           <PlantSynthTabs mode="drone" onChange={setView} />
-          <PlantSynthMasterTransport activeSource={sourceLabel} />
+          <PlantSynthMasterTransport mode="drone" />
           <RadarTempoMonitor />
           <header className="drone-head"><span><i className={drone.running ? 'live' : ''} />MULTI-DRONE PROCESSOR</span><b>{drone.channels.length}/10 CHANNELS</b></header>
           <PlantSynthOutputVisualizer active={drone.running} />
@@ -383,7 +425,7 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
       <input ref={folderInput} hidden multiple {...{ webkitdirectory: '' }} type="file" accept={AUDIO_FILE_ACCEPT} onChange={(event) => { if (event.target.files) void handleAudioFiles('synth', event.target.files); event.currentTarget.value = '' }} />
       <input ref={droneInput} hidden multiple type="file" accept={AUDIO_FILE_ACCEPT} onChange={(event) => { if (event.target.files) void handleAudioFiles('drone', event.target.files); event.currentTarget.value = '' }} />
       <input ref={droneSlotInput} hidden type="file" accept={AUDIO_FILE_ACCEPT} onChange={(event) => { void onDroneSlotFile(event.target.files?.[0]); event.currentTarget.value = '' }} />
-      <p className="privacy-note">Raw audio never leaves this device. Browser security requires an explicit choice before listening begins.</p>
+      <p className="privacy-note">Raw audio stays on this device unless catalogue recognition is explicitly enabled. Browser security requires an explicit choice before listening begins.</p>
     </aside>
   )
 }

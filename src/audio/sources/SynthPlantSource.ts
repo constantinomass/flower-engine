@@ -16,7 +16,8 @@ export interface SynthPlantTrack {
   pan: number
   delay: number
   reverb: number
-  grain: number
+  length: number
+  duration: number
   enabled: boolean
   steps: boolean[]
 }
@@ -101,7 +102,7 @@ export class SynthPlantSource implements AudioSource {
     const tracks = this.snapshot.tracks.filter((track) => track.slot !== slot)
     const previous = this.snapshot.tracks.find((track) => track.slot === slot)
     const created = this.createTrack(file, slot, random)
-    tracks.push(previous ? { ...created, gain: previous.gain, rate: previous.rate, pan: previous.pan, delay: previous.delay, reverb: previous.reverb, grain: previous.grain, enabled: previous.enabled, steps: previous.steps } : created)
+    tracks.push(previous ? { ...created, gain: previous.gain, rate: previous.rate, pan: previous.pan, delay: previous.delay, reverb: previous.reverb, length: previous.length, enabled: previous.enabled, steps: previous.steps } : created)
     tracks.sort((a, b) => a.slot - b.slot)
     this.snapshot = { ...this.snapshot, currentStep: -1, librarySize: this.library.length, tracks }
     this.publish()
@@ -126,15 +127,17 @@ export class SynthPlantSource implements AudioSource {
       this.preparedBuffers.set(slot, buffer)
       const source = context.createBufferSource()
       const gain = context.createGain()
+      const track = this.snapshot.tracks.find((entry) => entry.slot === slot)
       source.buffer = buffer
-      gain.gain.value = 0.78
+      source.playbackRate.value = track?.rate ?? 1
+      gain.gain.value = track?.gain ?? 0.78
       source.connect(gain).connect(context.destination)
       source.onended = () => this.stopPreview(slot)
       this.previews.set(slot, { context, source, gain })
       this.snapshot = { ...this.snapshot, previewingSlots: [...this.previews.keys()] }
       this.publish()
       await context.resume()
-      source.start()
+      source.start(0, 0, Math.max(0.01, buffer.duration * (track?.length ?? 1)))
     } catch {
       await context.close()
       this.stopPreview(slot)
@@ -149,6 +152,11 @@ export class SynthPlantSource implements AudioSource {
       const file = this.files.get(track.slot)
       if (file) this.preparedBuffers.set(track.slot, await decodeAudioFile(context, file))
     }))
+    const tracks = this.snapshot.tracks.map((track) => {
+      const duration = this.preparedBuffers.get(track.slot)?.duration ?? track.duration
+      return duration === track.duration ? track : { ...track, duration }
+    })
+    if (tracks.some((track, index) => track !== this.snapshot.tracks[index])) { this.snapshot = { ...this.snapshot, tracks }; this.publish() }
   }
 
   armStart(time: number) { this.armedStartAt = time }
@@ -345,13 +353,13 @@ export class SynthPlantSource implements AudioSource {
     this.snapshot = { ...this.snapshot, currentStep: -1, tracks: this.snapshot.tracks.map((track, voice) => {
       const spacing = 2 + Math.floor(random() * 7)
       const phase = Math.floor(random() * spacing)
-      return { ...track, gain: 0.42 + random() * 0.48, rate: 0.5 + random() * 1.5, pan: random() * 1.8 - 0.9, delay: random() * 0.7, reverb: random() * 0.72, grain: random() > 0.55 ? random() * 0.65 : 0,
+      return { ...track, gain: 0.42 + random() * 0.48, rate: 0.5 + random() * 1.5, pan: random() * 1.8 - 0.9, delay: random() * 0.7, reverb: random() * 0.72, length: 0.18 + random() * 0.82,
         steps: Array.from({ length: STEP_COUNT }, (_, step) => step < this.snapshot.sequenceLength && ((step + phase + voice) % spacing === 0 || random() < 0.045 + this.snapshot.mutation * 0.06)) }
     }) }
     this.publish()
   }
 
-  updateTrack(id: string, patch: Partial<Pick<SynthPlantTrack, 'gain' | 'rate' | 'pan' | 'delay' | 'reverb' | 'grain' | 'enabled'>>) {
+  updateTrack(id: string, patch: Partial<Pick<SynthPlantTrack, 'gain' | 'rate' | 'pan' | 'delay' | 'reverb' | 'length' | 'enabled'>>) {
     this.snapshot = { ...this.snapshot, tracks: this.snapshot.tracks.map((track) => track.id === id ? { ...track, ...patch } : track) }
     const track = this.snapshot.tracks.find((entry) => entry.id === id)
     const runtime = this.runtimes.get(id)
@@ -395,7 +403,6 @@ export class SynthPlantSource implements AudioSource {
       const runtime = this.runtimes.get(track.id)
       if (!runtime || !track.enabled || !track.steps[step]) return
       this.triggerSample(runtime, track, time)
-      if (track.grain > 0.02) this.emitGrains(runtime, track, time)
     })
     if (this.noiseGain) {
       const burst = step % 4 === 2 ? 0.55 + this.random() * 0.35 : 0.02
@@ -419,37 +426,17 @@ export class SynthPlantSource implements AudioSource {
     const source = this.context.createBufferSource()
     const envelope = this.context.createGain()
     const velocity = track.gain * (0.58 + this.snapshot.density * 0.42) * (0.88 + this.random() * 0.12 * this.snapshot.mutation)
-    const duration = runtime.buffer.duration / Math.max(0.01, track.rate)
+    const bufferDuration = Math.max(0.01, runtime.buffer.duration * track.length)
+    const duration = bufferDuration / Math.max(0.01, track.rate)
     source.buffer = runtime.buffer
     source.playbackRate.value = track.rate
     envelope.gain.setValueAtTime(0.0001, time)
     envelope.gain.exponentialRampToValueAtTime(Math.max(0.0001, velocity), time + 0.003)
     if (duration > 0.025) envelope.gain.setTargetAtTime(0.0001, time + Math.max(0.01, duration - 0.02), 0.008)
     source.connect(envelope).connect(runtime.panner)
-    source.start(time)
+    source.start(time, 0, bufferDuration)
     source.stop(time + duration + 0.03)
     this.trackSource(source, envelope, track.id)
-  }
-
-  private emitGrains(runtime: TrackRuntime, track: SynthPlantTrack, time: number) {
-    if (!this.context) return
-    const count = 1 + Math.floor(track.grain * 3)
-    for (let index = 0; index < count; index += 1) {
-      const source = this.context.createBufferSource()
-      const envelope = this.context.createGain()
-      const duration = 0.035 + track.grain * 0.09
-      const start = time + index * 0.018
-      source.buffer = runtime.buffer
-      source.playbackRate.value = track.rate * (0.86 + this.random() * 0.28)
-      envelope.gain.setValueAtTime(0.0001, start)
-      envelope.gain.exponentialRampToValueAtTime(Math.max(0.0001, track.gain * track.grain * 0.3), start + duration * 0.2)
-      envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration)
-      source.connect(envelope).connect(runtime.panner)
-      const offset = this.random() * Math.max(0.001, runtime.buffer.duration - duration)
-      source.start(start, offset, Math.min(duration, runtime.buffer.duration))
-      source.stop(start + duration + 0.02)
-      this.trackSource(source, envelope)
-    }
   }
 
   private trackSource(source: AudioBufferSourceNode, envelope: GainNode, trackId?: string) {
@@ -525,7 +512,7 @@ export class SynthPlantSource implements AudioSource {
   private sameFile(a: File, b: File) { return a.name === b.name && a.size === b.size && a.lastModified === b.lastModified }
 
   private createTrack(file: File, slot: number, random: () => number): SynthPlantTrack {
-    return { id: `${slot}:${file.name}:${file.size}:${file.lastModified}`, slot, name: file.name.replace(/\.[^.]+$/, ''), gain: 0.58 + random() * 0.18, rate: 0.86 + random() * 0.28, pan: random() * 1.2 - 0.6, delay: slot % 3 === 1 ? 0.18 : 0.04, reverb: slot % 2 ? 0.2 : 0.1, grain: slot % 3 === 2 ? 0.22 : 0, enabled: true,
+    return { id: `${slot}:${file.name}:${file.size}:${file.lastModified}`, slot, name: file.name.replace(/\.[^.]+$/, ''), gain: 0.58 + random() * 0.18, rate: 0.86 + random() * 0.28, pan: random() * 1.2 - 0.6, delay: slot % 3 === 1 ? 0.18 : 0.04, reverb: slot % 2 ? 0.2 : 0.1, length: 1, duration: 0, enabled: true,
       steps: Array.from({ length: STEP_COUNT }, (_, step) => step < 16 && step % Math.max(2, 4 + (slot % 3) * 2) === slot % 2) }
   }
 }

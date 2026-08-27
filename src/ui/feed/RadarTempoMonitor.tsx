@@ -67,7 +67,7 @@ export function RadarTempoMonitor() {
       <button disabled={!locked} onClick={align}>↻ ALIGN PHASE NOW</button>
       <label className="radar-bpm"><span>ENGINE BPM</span><input type="range" min="40" max="240" step="1" value={engine.tempoBpm} onChange={(event) => setManualTempo(Number(event.target.value))} /><input type="number" min="40" max="240" value={engine.tempoBpm} onChange={(event) => setManualTempo(Number(event.target.value))} /></label>
       <label className="radar-latency"><span>LATENCY OFFSET</span><input type="range" min="-250" max="1000" step="1" value={engine.latencyMs} onChange={(event) => plantSynthEngineSource.setLatencyMs(Number(event.target.value))} /><input type="number" min="-250" max="1000" step="1" value={engine.latencyMs} onChange={(event) => plantSynthEngineSource.setLatencyMs(Number(event.target.value))} /><em>MS</em></label>
-      <label className="radar-mix"><span>STEP</span><input aria-label="Step sampler and drone bank mix" type="range" min="0" max="1" step="0.01" value={engine.mix} onChange={(event) => plantSynthEngineSource.setMix(Number(event.target.value))} /><span>DRONE</span><em>{Math.round((1 - engine.mix) * 100)} / {Math.round(engine.mix * 100)}</em></label>
+      <div className="radar-mix-status"><span>MIXER</span><b>STEP {Math.round(engine.samplerLevel * 100)} · DRONE {Math.round(engine.droneLevel * 100)}</b><em>MASTER LIMITER ACTIVE</em></div>
     </div>
   </section>
 }
