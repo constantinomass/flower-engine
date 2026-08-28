@@ -27,7 +27,7 @@ export function MemoryPanel({ plant, previewHours, onClose, onMinimize }: { plan
       <p className="eyebrow">MORPHOLOGICAL MEMORY</p>
       <h2>{plant.memories.length} encoded events</h2>
       <section className={`memory-time-machine${previewHours ? ' active' : ''}`}>
-        <header><span><i />TIME MACHINE</span><b>{timelineLabel(cursor)}</b></header>
+        <header><span><i />TIME MACHINE</span><b>{timelineLabel(cursor)}</b><button disabled={!previewHours} onClick={() => preview(0)}>← BACK TO LIVE</button></header>
         <div className="time-machine-readout"><span>FORMATION DATE</span><strong>{formatDate(plant.updatedAt)} <em>{formatTime(plant.updatedAt)}</em></strong><small>{plant.phenotype.nodes.length} ORGANS · {(plant.audioSeconds / 3600).toFixed(1)} AUDIO HOURS</small></div>
         <label><span>PAST</span><input aria-label="Plant formation timeline" type="range" min="-720" max="720" step="6" value={cursor} onChange={(event) => setCursor(Number(event.target.value))} onPointerUp={(event) => preview(Number(event.currentTarget.value))} onKeyUp={(event) => preview(Number(event.currentTarget.value))} /><span>FUTURE</span></label>
         <div className="time-machine-presets"><button onClick={() => preview(-168)}>−7D</button><button onClick={() => preview(-24)}>−24H</button><button className={!previewHours ? 'active' : ''} onClick={() => preview(0)}>NOW</button><button onClick={() => preview(24)}>+24H</button><button onClick={() => preview(168)}>+7D</button><button onClick={() => preview(720)}>+30D</button></div>
