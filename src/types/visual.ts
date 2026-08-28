@@ -12,7 +12,7 @@ export interface VisualSettings {
 }
 
 export const defaultVisualSettings: VisualSettings = {
-  motion: 1.65,
+  motion: 0.02,
   lineDistortion: 0.65,
   reactivity: 1.55,
   glow: 1.3,

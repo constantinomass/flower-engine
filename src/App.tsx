@@ -126,7 +126,7 @@ export default function App() {
       {panel && <div className={`panel-stage${panelMinimized ? ' minimized' : ''}${panelMotion ? ` genie-${panelMotion}` : ''}`}>
         {panel === 'feed' && <FeedPanel active={state.feeding} sourceLabel={state.sourceLabel} onClose={closePanel} onMinimize={minimizePanel} />}
         {panel === 'biology' && <BiologyPanel plant={plant} visualSettings={activeVisual} plantScale={plantScale} onVisualSettings={view === 'lab' ? lab.setVisual : setVisualSettings} onPlantScale={setPlantScale} onClose={closePanel} onMinimize={minimizePanel} />}
-        {panel === 'memory' && <MemoryPanel plant={plant} onClose={closePanel} onMinimize={minimizePanel} />}
+        {panel === 'memory' && <MemoryPanel plant={plant} previewHours={state.previewHours} onClose={closePanel} onMinimize={minimizePanel} />}
         {panel === 'set' && <SetPanel settings={activeEnvironment} onSettings={view === 'lab' ? lab.setEnvironment : setEnvironmentSettings} onClose={closePanel} onMinimize={minimizePanel} />}
         {panel === 'ableton' && <AbletonPanel onClose={closePanel} onMinimize={minimizePanel} />}
         {panel === 'lab' && <LabPanel appearance={lab.configuration.appearance} visual={lab.configuration.visual} environment={lab.configuration.environment} onAppearance={lab.setAppearance} onVisual={lab.setVisual} onEnvironment={lab.setEnvironment} onConfiguration={lab.commit} canUndo={lab.canUndo} canRedo={lab.canRedo} onUndo={lab.undo} onRedo={lab.redo} onApplyToHybrid={applyLabToHybrid} onLoadHybrid={() => lab.commit({ appearance, visual: visualSettings, environment: environmentSettings })} onClose={closePanel} onMinimize={minimizePanel} />}

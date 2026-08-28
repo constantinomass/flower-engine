@@ -15,7 +15,6 @@ import { plantSynthEngineSource, type PlantSynthModule } from '../../audio/sourc
 import { usePlantSynthEngine } from '../../audio/sources/usePlantSynthEngine'
 import { RadarTempoMonitor } from './RadarTempoMonitor'
 import { LiveAudioWorkbench } from './LiveAudioWorkbench'
-import { AestheticInPanel } from './AestheticInPanel'
 import { AUDIO_FILE_ACCEPT, isSupportedAudioFile } from '../../audio/decoding/AudioFileDecoder'
 import { trackRecognitionEngine } from '../../recognition/TrackRecognitionEngine'
 
@@ -127,7 +126,7 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
   const synth = useSynthPlant()
   const drone = useDroneSource()
   const [mediaDrag, setMediaDrag] = useState<'synth' | 'drone'>()
-  const [view, setView] = useState<'menu' | 'live' | 'aesthetic' | 'synth' | 'drone'>(() => sourceLabel?.includes('Live listening') || sourceLabel === 'Microphone' ? 'live' : controller.audio.activeSource?.type === 'file' ? 'aesthetic' : sourceLabel?.includes('Step sampler') || sourceLabel?.startsWith('Plant Synth Engine') ? 'synth' : sourceLabel?.includes('Drone bank') ? 'drone' : 'menu')
+  const [view, setView] = useState<'menu' | 'live' | 'synth' | 'drone'>(() => sourceLabel?.includes('Live listening') || sourceLabel === 'Microphone' || controller.audio.activeSource?.type === 'file' ? 'live' : sourceLabel?.includes('Step sampler') || sourceLabel?.startsWith('Plant Synth Engine') ? 'synth' : sourceLabel?.includes('Drone bank') ? 'drone' : 'menu')
   useEffect(() => {
     const finishPaint = (event: PointerEvent) => {
       const paint = stepPaint.current
@@ -155,7 +154,7 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
     await micTempoMatcher.stop()
     await controller.start(new FileSource(file))
     void trackRecognitionEngine.recognizeFile(file)
-    setView('aesthetic')
+    setView('live')
   }
   const liveFeeding = active && controller.audio.activeSource?.type === 'microphone'
   const liveAudioActive = active && (controller.audio.activeSource?.type === 'microphone' || controller.audio.activeSource?.type === 'file')
@@ -296,20 +295,14 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
   const showSynth = view === 'synth'
   const showDrone = view === 'drone'
   const showLive = view === 'live'
-  const showAesthetic = view === 'aesthetic'
   const slots = Array.from({ length: VOICE_COUNT }, (_, index) => synth.tracks.find((track) => track.slot === index))
   return (
-    <aside className={`panel feed-panel${showLive ? ' live-listening-panel' : ''}${showAesthetic ? ' aesthetic-in-panel' : ''}${showSynth ? ' synthplant-panel' : ''}${showDrone ? ' drone-panel' : ''}`}>
+    <aside className={`panel feed-panel${showLive ? ' live-listening-panel' : ''}${showSynth ? ' synthplant-panel' : ''}${showDrone ? ' drone-panel' : ''}`}>
       <button className="panel-close" onClick={onClose} aria-label="Close">×</button>
       <button className="panel-minimize" onClick={onMinimize} aria-label="Minimize">—</button>
       <p className="eyebrow">NUTRITION SOURCE</p>
-      <h2>{showAesthetic ? 'Aesthetic IN' : showLive ? 'Live listening' : showSynth || showDrone ? 'Plant Synth Engine' : 'Feed the organism'}</h2>
-      {showAesthetic ? (
-        <div className="aesthetic-in-view">
-          <nav className="feed-subnav"><button onClick={() => setView('menu')}>← BACK TO FEED</button><button onClick={onClose}>EXIT ×</button></nav>
-          <AestheticInPanel active={liveAudioActive} sourceLabel={sourceLabel} onStartMic={startLiveListening} onStop={stopLiveListening} onOpenFile={chooseFile} />
-        </div>
-      ) : showLive ? (
+      <h2>{showLive ? 'Live listening' : showSynth || showDrone ? 'Plant Synth Engine' : 'Feed the organism'}</h2>
+      {showLive ? (
         <div className="live-listening-console">
           <nav className="feed-subnav"><button onClick={() => setView('menu')}>← BACK TO FEED</button><button onClick={onClose}>EXIT ×</button></nav>
           <LiveAudioWorkbench active={liveAudioActive} microphoneActive={liveFeeding} onStart={startLiveListening} onStop={stopLiveListening} onStartRadar={startLiveRadar} onChooseFile={chooseFile} />
@@ -406,9 +399,6 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
         <div className="source-grid">
           <button onClick={() => setView('live')}>
             <span className="source-glyph">◌</span><strong>Live listening</strong><small>Microphone or line input</small>
-          </button>
-          <button onClick={() => setView('aesthetic')}>
-            <span className="source-glyph">◇</span><strong>Aesthetic IN</strong><small>Mic and audio-file classification archive</small>
           </button>
           <button onClick={() => setView(synth.tracks.length ? 'synth' : drone.loaded ? 'drone' : 'synth')}>
             <span className="source-glyph">⌁</span><strong>Plant Synth Engine</strong><small>Six-voice step sampler + ten-channel generative drone bank</small>

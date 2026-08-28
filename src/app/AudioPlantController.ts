@@ -2,7 +2,7 @@ import { AudioEngine } from '../audio/audioEngine'
 import type { AudioFrame, AudioSource, MusicCategory, MusicClassification, ReactiveVisualState } from '../types/audio'
 import { dormantReactiveState } from '../types/audio'
 import type { AppEvents } from '../types/events'
-import type { ListeningSession, PlantMind } from '../types/plant'
+import type { AestheticVector, ListeningSession, PlantMind } from '../types/plant'
 import { inferAesthetic, neutralAesthetic } from '../perception/aestheticModel'
 import { classifyMusic } from '../perception/musicClassifier'
 import { runGrowthCycle } from '../plant/growth/growthEngine'
@@ -30,6 +30,8 @@ export interface AppSnapshot {
   behaviourState: PlantBehaviourState
   revision: number
 }
+
+export type TimelineProjectionProfile = 'established' | 'exploratory' | 'specialized'
 
 export class AudioPlantController {
   readonly bus = new TypedEventBus<AppEvents>()
@@ -138,7 +140,7 @@ export class AudioPlantController {
     this.currentSession.classification = this.aggregateSessionClassification() ?? this.snapshot.classification
     if (this.currentSession.classification) this.snapshot.classification = this.currentSession.classification
     if (this.snapshot.lastFrame) this.currentSession.aesthetic = inferAesthetic(this.snapshot.lastFrame)
-    if (this.currentSession.durationSeconds > 1) this.snapshot.plant.listeningHistory.push(this.currentSession)
+    if (this.currentSession.durationSeconds > 1) (this.previewBase ?? this.snapshot.plant).listeningHistory.push(this.currentSession)
     this.bus.emit('SESSION_ENDED', this.currentSession)
     this.currentSession = undefined
   }
@@ -157,6 +159,7 @@ export class AudioPlantController {
   setDebug(debug: boolean): void { this.snapshot.debug = debug; this.publish() }
 
   simulate(request: SimulationRequest): void {
+    if (this.previewBase) this.exitPreview()
     simulateListeningHistory(this.snapshot.plant, request)
     this.snapshot.currentProposal = 'simulation complete'
     void this.save()
@@ -175,6 +178,19 @@ export class AudioPlantController {
     this.publish()
   }
 
+  previewTimeline(hoursFromNow: number, profile: TimelineProjectionProfile = 'established'): void {
+    const hours = Math.round(Math.max(-720, Math.min(720, hoursFromNow)))
+    if (!hours) { this.exitPreview(); return }
+    this.previewBase ??= structuredClone(this.snapshot.plant)
+    const preview = structuredClone(this.previewBase)
+    if (hours < 0) this.reconstructPastFormation(preview, Math.abs(hours))
+    else this.projectFutureFormation(preview, hours, profile)
+    this.snapshot.plant = preview
+    this.snapshot.previewHours = hours
+    this.snapshot.currentProposal = hours < 0 ? `historical formation · ${Math.abs(hours)}h ago` : `${profile} projection · +${hours}h`
+    this.publish()
+  }
+
   private deAgePreview(plant: PlantMind, hours: number): void {
     const removable = Math.min(plant.phenotype.nodes.length - 2, Math.max(0, Math.ceil(hours / 8)))
     const keepCount = Math.max(2, plant.phenotype.nodes.length - removable)
@@ -187,6 +203,74 @@ export class AudioPlantController {
     plant.metabolism.complexity = Math.max(0.04, plant.metabolism.complexity - removable * 0.012)
     plant.metabolism.memoryDepth = Math.max(0, plant.metabolism.memoryDepth - removable * 0.004)
     plant.updatedAt = new Date().toISOString()
+  }
+
+  private reconstructPastFormation(plant: PlantMind, hours: number): void {
+    const reference = Number.isFinite(Date.parse(plant.updatedAt)) ? Date.parse(plant.updatedAt) : Date.now()
+    const cutoff = reference - hours * 3600_000
+    let kept = plant.phenotype.nodes.filter((node) => !node.provenance || Date.parse(node.provenance.createdAt) <= cutoff)
+    let ids = new Set(kept.map((node) => node.id))
+    // A child cannot survive earlier than its parent. This also protects older
+    // save files whose provenance may be incomplete.
+    while (kept.some((node) => node.parentId && !ids.has(node.parentId))) {
+      kept = kept.filter((node) => !node.parentId || ids.has(node.parentId))
+      ids = new Set(kept.map((node) => node.id))
+    }
+    const removed = plant.phenotype.nodes.length - kept.length
+    plant.phenotype.nodes = kept.map((node) => ({ ...node, children: node.children.filter((id) => ids.has(id)) }))
+    plant.phenotype.revision += 1
+    plant.memories = plant.memories.filter((memory) => Date.parse(memory.createdAt) <= cutoff)
+    plant.listeningHistory = plant.listeningHistory.filter((session) => Date.parse(session.startedAt) <= cutoff)
+    plant.ageSeconds = Math.max(0, plant.ageSeconds - hours * 3600)
+    plant.audioSeconds = Math.max(0, plant.audioSeconds - hours * 300)
+    plant.metabolism.complexity = Math.max(0.04, plant.metabolism.complexity - removed * 0.012)
+    plant.metabolism.memoryDepth = Math.max(0, plant.metabolism.memoryDepth - removed * 0.004)
+    plant.updatedAt = new Date(cutoff).toISOString()
+  }
+
+  private projectFutureFormation(plant: PlantMind, hours: number, profile: TimelineProjectionProfile): void {
+    const reference = Number.isFinite(Date.parse(plant.updatedAt)) ? Date.parse(plant.updatedAt) : Date.now()
+    const memoryStart = plant.memories.length
+    const nodeStart = plant.phenotype.nodes.length
+    const aesthetic = this.projectionAesthetic(plant, profile)
+    const minutesPerDay = profile === 'exploratory' ? 150 : profile === 'specialized' ? 105 : 120
+    const energy = profile === 'exploratory' ? 0.64 : profile === 'specialized' ? 0.54 : 0.59
+    simulateListeningHistory(plant, { days: hours / 24, minutesPerDay, aestheticProfile: aesthetic, energy })
+    const futureAt = reference + hours * 3600_000
+    const projectedMemories = plant.memories.slice(memoryStart)
+    projectedMemories.forEach((memory, index) => {
+      memory.createdAt = new Date(reference + (futureAt - reference) * ((index + 1) / Math.max(1, projectedMemories.length))).toISOString()
+      memory.description = `Projected: ${memory.description}`
+    })
+    const projectedNodes = plant.phenotype.nodes.slice(nodeStart)
+    projectedNodes.forEach((node, index) => {
+      if (node.provenance) node.provenance.createdAt = new Date(reference + (futureAt - reference) * ((index + 1) / Math.max(1, projectedNodes.length))).toISOString()
+    })
+    plant.updatedAt = new Date(futureAt).toISOString()
+  }
+
+  private projectionAesthetic(plant: PlantMind, profile: TimelineProjectionProfile): AestheticVector {
+    const aesthetic = neutralAesthetic()
+    const dominant = plant.tasteProfile.dominantAesthetic
+    ;(Object.keys(dominant) as (keyof AestheticVector)[]).forEach((key) => {
+      const value = dominant[key]
+      if (typeof value === 'number') aesthetic[key] = value
+    })
+    if (profile === 'exploratory') {
+      aesthetic.stableChaotic = 0.72
+      aesthetic.predictableSurprising = 0.84
+      aesthetic.staticEvolving = 0.78
+      aesthetic.minimalDense = 0.46
+      aesthetic.smoothAbrasive = 0.34
+    }
+    if (profile === 'specialized') {
+      aesthetic.stableChaotic = -0.78
+      aesthetic.predictableSurprising = -0.82
+      aesthetic.hypnoticNarrative = -0.72
+      aesthetic.staticEvolving = -0.42
+      aesthetic.minimalDense = -0.28
+    }
+    return aesthetic
   }
 
   exitPreview(): void {
@@ -209,7 +293,10 @@ export class AudioPlantController {
     const now = performance.now()
     const delta = this.lastFrameAt ? Math.min(0.1, (now - this.lastFrameAt) / 1000) : 1 / 45
     this.lastFrameAt = now
-    const plant = this.snapshot.plant
+    // A Time Machine formation is a read-only visual projection. If listening
+    // continues while it is open, nutrition must update the live baseline and
+    // never mutate or persist the projected organism.
+    const plant = this.previewBase ?? this.snapshot.plant
     const clockTicks = this.clocks.advance(delta)
     plant.metabolism = metabolise(plant.metabolism, frame, delta)
     plant.audioSeconds += delta
@@ -254,8 +341,9 @@ export class AudioPlantController {
   }
 
   private async save(): Promise<void> {
-    await this.repository.save(this.snapshot.plant)
-    this.bus.emit('PLANT_SAVED', this.snapshot.plant)
+    const livePlant = this.previewBase ?? this.snapshot.plant
+    await this.repository.save(livePlant)
+    this.bus.emit('PLANT_SAVED', livePlant)
   }
 
   private setError(error: unknown): void {
