@@ -90,6 +90,7 @@ export interface PlantMemory {
   significance: number
   description: string
   sessionIds: string[]
+  recognitionEventId?: string
 }
 
 export interface PlantMind {

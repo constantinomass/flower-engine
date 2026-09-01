@@ -16,7 +16,6 @@ import { usePlantSynthEngine } from '../../audio/sources/usePlantSynthEngine'
 import { RadarTempoMonitor } from './RadarTempoMonitor'
 import { LiveAudioWorkbench } from './LiveAudioWorkbench'
 import { AUDIO_FILE_ACCEPT, isSupportedAudioFile } from '../../audio/decoding/AudioFileDecoder'
-import { trackRecognitionEngine } from '../../recognition/TrackRecognitionEngine'
 
 const VOICE_COUNT = 6
 const BANK_SIZE = 16
@@ -153,7 +152,6 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
     if (!file) return
     await micTempoMatcher.stop()
     await controller.start(new FileSource(file))
-    void trackRecognitionEngine.recognizeFile(file)
     setView('live')
   }
   const liveFeeding = active && controller.audio.activeSource?.type === 'microphone'
@@ -171,7 +169,6 @@ export function FeedPanel({ active, sourceLabel, onClose, onMinimize }: { active
     if (controller.audio.activeSource === source) {
       const stream = source.getMediaStream()
       await micTempoMatcher.start(stream)
-      if (stream) void trackRecognitionEngine.recognizeMicrophone(stream)
     }
   }
   const stopLiveListening = async () => {

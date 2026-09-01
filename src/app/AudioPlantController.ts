@@ -13,6 +13,7 @@ import { PlantRepository } from '../storage/indexedDb/plantDatabase'
 import { TypedEventBus } from '../utils/eventBus'
 import { BiologicalClockScheduler } from '../plant/runtime/biologicalClocks'
 import { resolvePlantBehaviourState, type PlantBehaviourState } from '../plant/runtime/plantStateMachine'
+import type { RecognitionResult } from '../features/musicRecognition/RecognitionResult'
 
 const musicCategories: MusicCategory[] = ['ambient', 'rhythmic-electronic', 'organic-acoustic', 'noise-industrial', 'melodic-tonal']
 const emptyAffinities = (): Record<MusicCategory, number> => ({ ambient: 0, 'rhythmic-electronic': 0, 'organic-acoustic': 0, 'noise-industrial': 0, 'melodic-tonal': 0 })
@@ -52,18 +53,31 @@ export class AudioPlantController {
   private sessionClassificationSamples = 0
   private sessionTagCounts = new Map<string, number>()
   private clocks = new BiologicalClockScheduler()
+  private recognitionFlashAt = 0
 
   constructor() {
     this.snapshot = { plant: createPlantMind(), feeding: false, debug: false, previewHours: 0, behaviourState: 'dormant', revision: 0 }
     this.bus.on('AUDIO_FRAME', this.onAudioFrame)
     this.bus.on('REACTIVE_STATE', (state) => { this.reactive = state })
     this.bus.on('GROWTH_TRIGGERED', (proposal) => { this.snapshot.currentProposal = proposal.type })
+    this.bus.on('music:recognised', this.onMusicRecognised)
   }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener) }
   getSnapshot = () => this.snapshot
-  getReactive = () => this.reactive
+  getReactive = () => {
+    const elapsed = performance.now() - this.recognitionFlashAt
+    if (elapsed < 0 || elapsed >= 1600) return this.reactive
+    const recognitionPulse = Math.pow(1 - elapsed / 1600, 1.7)
+    return {
+      ...this.reactive,
+      pulse: Math.min(1, this.reactive.pulse + recognitionPulse * 0.28),
+      luminosity: Math.min(1, this.reactive.luminosity + recognitionPulse * 0.42),
+      bloom: Math.min(1, this.reactive.bloom + recognitionPulse * 0.18),
+    }
+  }
   getAudioFrame = () => this.snapshot.lastFrame
+  getCurrentSessionId = () => this.currentSession?.id
 
   async initialise(): Promise<void> {
     try {
@@ -333,6 +347,27 @@ export class AudioPlantController {
       }
     }
     if (now - this.lastNotifyAt > 750) { this.lastNotifyAt = now; this.publish() }
+  }
+
+  private onMusicRecognised = (result: RecognitionResult): void => {
+    const plant = this.previewBase ?? this.snapshot.plant
+    const recognitionEventId = `recognition:${result.id}`
+    if (!plant.memories.some((memory) => memory.recognitionEventId === recognitionEventId)) {
+      const identity = [result.artist, result.title].filter(Boolean).join(' — ') || 'Unknown recording'
+      plant.memories.push({
+        id: crypto.randomUUID(),
+        kind: 'event',
+        createdAt: new Date(result.recognisedAt).toISOString(),
+        significance: 0.58,
+        description: `Recognised: ${identity}`,
+        sessionIds: this.currentSession ? [this.currentSession.id] : [],
+        recognitionEventId,
+      })
+      plant.metabolism.memoryDepth = Math.min(1, plant.metabolism.memoryDepth + 0.004)
+    }
+    this.recognitionFlashAt = performance.now()
+    this.scheduleSave()
+    this.publish()
   }
 
   private scheduleSave(): void {

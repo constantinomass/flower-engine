@@ -7,6 +7,9 @@ export interface AudioSource {
   start(context: AudioContext): Promise<void>
   stop(): Promise<void>
   getAudioNode(): AudioNode
+  /** Optional read-only handles used by sensory branches such as recognition. */
+  getMediaStream?(): MediaStream | undefined
+  getFile?(): File | undefined
 }
 
 export interface AudioFrame {

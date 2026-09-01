@@ -17,6 +17,7 @@ import { defaultLabAppearance, type LabAppearanceSettings } from './types/lab'
 import { LabPanel } from './ui/lab/LabPanel'
 import { useFloatingPanels } from './ui/floating/useFloatingPanels'
 import { useLabWorkspace } from './ui/lab/useLabWorkspace'
+import { musicRecognitionService } from './features/musicRecognition/musicRecognition'
 
 type Panel = 'feed' | 'biology' | 'memory' | 'set' | 'ableton' | 'lab' | undefined
 type ViewMode = 'hybrid' | 'lab'
@@ -40,7 +41,11 @@ export default function App() {
   const [environmentSettings, setEnvironmentSettings] = useState<EnvironmentSettings>(defaultEnvironmentSettings)
   const [appearance, setAppearance] = useState<LabAppearanceSettings>({ ...defaultLabAppearance })
   const lab = useLabWorkspace({ appearance: defaultLabAppearance, visual: defaultVisualSettings, environment: defaultEnvironmentSettings })
-  useEffect(() => { void controller.initialise(); return () => { if (controller.getSnapshot().feeding) void controller.stop() } }, [])
+  useEffect(() => {
+    void controller.initialise()
+    void musicRecognitionService.initialise()
+    return () => { if (controller.getSnapshot().feeding) void controller.stop() }
+  }, [])
   useEffect(() => () => { if (panelTimer.current) window.clearTimeout(panelTimer.current) }, [])
   const plant = state.plant
   const activeAppearance = view === 'lab' ? lab.configuration.appearance : appearance

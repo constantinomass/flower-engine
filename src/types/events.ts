@@ -1,5 +1,6 @@
 import type { AudioFrame, ReactiveVisualState } from './audio'
 import type { GrowthNode, GrowthProposal, ListeningSession, PlantMetrics, PlantMind } from './plant'
+import type { RecognitionResult } from '../features/musicRecognition/RecognitionResult'
 
 export interface AppEvents {
   AUDIO_FRAME: AudioFrame
@@ -10,4 +11,5 @@ export interface AppEvents {
   GROWTH_TRIGGERED: GrowthProposal
   GROWTH_COMPLETED: GrowthNode
   PLANT_SAVED: PlantMind
+  'music:recognised': RecognitionResult
 }

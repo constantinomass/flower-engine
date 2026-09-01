@@ -82,6 +82,21 @@ export class AudioEngine {
   get activeLayers(): AudioSource[] { return [...this.layers.values()] }
   hasLayer(id: string): boolean { return this.layers.has(id) }
 
+  /**
+   * Exposes the already-running source as a passive recognition branch.
+   * Consumers may read it but cannot alter the AudioNode graph or ownership.
+   */
+  getRecognitionTap() {
+    if (!this.source) return undefined
+    return {
+      sourceId: this.source.id,
+      sourceType: this.source.type,
+      label: this.source.label,
+      mediaStream: this.source.getMediaStream?.(),
+      file: this.source.getFile?.(),
+    }
+  }
+
   setResponseGain(value: number): void {
     this.responseGain = Math.max(0.2, Math.min(3, value))
   }
